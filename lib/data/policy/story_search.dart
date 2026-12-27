@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:offline_hn/data/model/item_ids.dart';
+
 class SearchDoc {
   const SearchDoc({
     required this.id,
@@ -13,7 +15,7 @@ class SearchDoc {
     this.read = false,
   });
 
-  final int id;
+  final StoryId id;
   final String title;
   final String? domain;
   final String? by;
@@ -141,7 +143,11 @@ List<SearchDoc> rankStories(
   }
   scored.sort((a, b) {
     final byScore = b.$2.compareTo(a.$2);
-    return byScore != 0 ? byScore : b.$1.id.compareTo(a.$1.id);
+    if (byScore != 0) return byScore;
+    final byTime = (b.$1.time?.millisecondsSinceEpoch ?? 0).compareTo(
+      a.$1.time?.millisecondsSinceEpoch ?? 0,
+    );
+    return byTime != 0 ? byTime : b.$1.id.stored.compareTo(a.$1.id.stored);
   });
   return [for (final (doc, _) in scored.take(limit)) doc];
 }

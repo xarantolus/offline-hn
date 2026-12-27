@@ -1,6 +1,5 @@
 enum CommentOrder {
-  /// The ranking Hacker News itself shows for the top level; replies are
-  /// chronological.
+  /// The ranking the story's own site shows.
   hn,
   oldest,
   newest,

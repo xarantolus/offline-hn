@@ -64,7 +64,7 @@ void main() {
 
   test('feedsLine leaves out feeds with nothing stored', () {
     expect(
-      feedsLine({FeedKind.top: 1500, FeedKind.ask: 0, FeedKind.show: 20}),
+      feedsLine({HnFeed.top: 1500, HnFeed.ask: 0, HnFeed.show: 20}),
       'Top 1,500 · Show 20',
     );
   });

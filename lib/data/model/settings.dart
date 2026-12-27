@@ -4,6 +4,7 @@ import 'package:offline_hn/data/model/comment_order.dart';
 import 'package:offline_hn/data/model/daily_time.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
 import 'package:offline_hn/data/model/filter_list_status.dart';
+import 'package:offline_hn/data/model/site.dart';
 import 'package:offline_hn/data/model/update_pause.dart';
 import 'package:offline_hn/data/model/viewer_kind.dart';
 import 'package:offline_hn/data/policy/keep_window.dart';
@@ -94,11 +95,27 @@ abstract final class Settings {
     _encodeCommentOrder,
   );
 
-  static const enabledFeeds = Setting<Set<FeedKind>>(
+  /// The Hacker News feeds; [AppSettings.feeds] is what gets fetched.
+  static const enabledFeeds = Setting<Set<HnFeed>>(
     'enabledFeeds',
-    {...FeedKind.values},
+    {...HnFeed.values},
     _decodeFeeds,
     _encodeFeeds,
+  );
+
+  static const enabledSites = Setting<Set<Site>>(
+    'enabledSites',
+    {...Site.values},
+    _decodeSites,
+    _encodeSites,
+  );
+
+  /// Set when Lobsters answers that there were too many requests.
+  static const lobstersHoldUntil = Setting<DateTime?>(
+    'lobstersHoldUntil',
+    null,
+    _decodeTime,
+    _encodeTime,
   );
 
   static const viewer = Setting<ViewerKind>(
@@ -191,13 +208,26 @@ abstract final class Settings {
 
   static String _encodeDouble(double value) => value.toString();
 
-  static Set<FeedKind> _decodeFeeds(String raw) => {
+  static Set<HnFeed> _decodeFeeds(String raw) => {
     if (raw.isNotEmpty)
-      for (final name in raw.split(',')) FeedKind.values.byName(name),
+      for (final name in raw.split(',')) HnFeed.values.byName(name),
   };
 
-  static String _encodeFeeds(Set<FeedKind> value) =>
+  static String _encodeFeeds(Set<HnFeed> value) =>
       value.map((kind) => kind.name).join(',');
+
+  static Set<Site> _decodeSites(String raw) => {
+    for (final name in raw.split(',')) Site.values.byName(name),
+  };
+
+  static String _encodeSites(Set<Site> value) =>
+      value.map((site) => site.name).join(',');
+
+  static DateTime? _decodeTime(String raw) =>
+      raw == _off ? null : DateTime.parse(raw);
+
+  static String _encodeTime(DateTime? value) =>
+      value?.toUtc().toIso8601String() ?? _off;
 
   static CommentOrder _decodeCommentOrder(String raw) =>
       CommentOrder.values.byName(raw);
@@ -226,6 +256,7 @@ class AppSettings {
     required this.commentTextScale,
     required this.commentOrder,
     required this.enabledFeeds,
+    required this.enabledSites,
     required this.viewer,
     required this.adBlocking,
     required this.rejectCookiePopups,
@@ -248,6 +279,7 @@ class AppSettings {
     commentTextScale: Settings.commentTextScale.read(raw),
     commentOrder: Settings.commentOrder.read(raw),
     enabledFeeds: Settings.enabledFeeds.read(raw),
+    enabledSites: Settings.enabledSites.read(raw),
     viewer: Settings.viewer.read(raw),
     adBlocking: Settings.adBlocking.read(raw),
     rejectCookiePopups: Settings.rejectCookiePopups.read(raw),
@@ -266,7 +298,8 @@ class AppSettings {
   final int pageBudgetBytes;
   final double commentTextScale;
   final CommentOrder commentOrder;
-  final Set<FeedKind> enabledFeeds;
+  final Set<HnFeed> enabledFeeds;
+  final Set<Site> enabledSites;
   final ViewerKind viewer;
   final bool adBlocking;
   final bool rejectCookiePopups;
@@ -274,4 +307,12 @@ class AppSettings {
   final Map<String, FilterListStatus> filterListStatus;
   final int keepDays;
   final bool hideReadStories;
+
+  bool get mixesSites => enabledSites.length > 1;
+
+  /// The rankings to fetch and show.
+  Set<FeedKind> get feeds => {
+    if (enabledSites.contains(Site.hackerNews)) ...enabledFeeds,
+    if (enabledSites.contains(Site.lobsters)) ...LobstersFeed.values,
+  };
 }

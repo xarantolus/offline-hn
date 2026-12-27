@@ -16,6 +16,9 @@ DateTime? epochSeconds(Object? value) {
   return DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
 }
 
+DateTime? lenientTime(Object? value) =>
+    value is String ? DateTime.tryParse(value)?.toUtc() : null;
+
 Uri? lenientUri(Object? value) {
   final uri = value is String ? Uri.tryParse(value) : null;
   return uri != null && uri.hasScheme && uri.host.isNotEmpty ? uri : null;

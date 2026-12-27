@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:offline_hn/app_services.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/story_source.dart';
-import 'package:offline_hn/data/repository/story_repository.dart';
 import 'package:offline_hn/pages/feed/story_menu.dart';
 import 'package:offline_hn/pages/story_opener.dart';
 import 'package:offline_hn/pages/thread/thread_pager.dart';
@@ -18,6 +19,7 @@ class StoryEntryTile extends StatelessWidget {
     required this.entry,
     required this.entries,
     required this.now,
+    required this.showSite,
     this.onOpen,
     this.onViewed,
   });
@@ -27,11 +29,14 @@ class StoryEntryTile extends StatelessWidget {
   final List<FeedEntry> entries;
   final DateTime now;
 
+  /// Names the site of the story, for lists that can hold both.
+  final bool showSite;
+
   /// Runs before a thread opens.
   final VoidCallback? onOpen;
 
   /// Told each story the opened thread is swiped to.
-  final ValueChanged<int>? onViewed;
+  final ValueChanged<StoryId>? onViewed;
 
   @override
   Widget build(BuildContext context) {
@@ -39,13 +44,20 @@ class StoryEntryTile extends StatelessWidget {
     final time = story.time;
     return StoryTile(
       title: story.title,
-      source: storySource(domain: story.domain, title: story.title),
+      source: storySource(
+        domain: story.domain,
+        title: story.title,
+        site: story.id.site,
+      ),
+      site: showSite
+          ? entry.sites.map((site) => site.shortLabel).join(' + ')
+          : null,
       points: story.points,
       comments: story.commentCount,
       author: story.by,
       age: time == null ? Duration.zero : now.difference(time),
-      read: story.read,
-      saved: story.saved,
+      read: entry.read,
+      saved: entry.saved,
       hasCopy: entry.hasCopy,
       onTap: () => _open(context, openArticle: true),
       onOpenComments: () => _open(context),
@@ -65,25 +77,40 @@ class StoryEntryTile extends StatelessWidget {
     );
   }
 
+  Future<void> _setHidden({required bool value}) async {
+    for (final id in entry.ids) {
+      await services.stories.setHidden(id, value: value);
+    }
+  }
+
   Future<void> _menu(BuildContext context) async {
     final story = entry.story;
     final stories = services.stories;
     final messenger = ScaffoldMessenger.of(context);
-    final action = await showStoryMenu(context, story);
+    final action = await showStoryMenu(
+      context,
+      saved: entry.saved,
+      read: entry.read,
+    );
     if (action == null || !context.mounted) return;
     switch (action) {
       case StoryAction.comments:
         _open(context);
       case StoryAction.bookmark:
-        await stories.setSaved(story.id, value: !story.saved);
+        // One bookmark is enough to keep the row; removing it clears both.
+        for (final id in entry.saved ? entry.ids : [story.id]) {
+          await stories.setSaved(id, value: !entry.saved);
+        }
       case StoryAction.read:
-        await stories.setRead(story.id, value: !story.read);
+        for (final id in entry.ids) {
+          await stories.setRead(id, value: !entry.read);
+        }
       case StoryAction.share:
         final url = story.url == null ? null : Uri.tryParse(story.url!);
         await StoryOpener(services)
-            .share(story.title, url ?? StoryOpener.discussionUri(story.id));
+            .share(story.title, url ?? story.id.discussion);
       case StoryAction.hide:
-        await stories.setHidden(story.id, value: true);
+        await _setHidden(value: true);
         messenger
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -91,8 +118,7 @@ class StoryEntryTile extends StatelessWidget {
               content: const Text('Story hidden'),
               action: SnackBarAction(
                 label: 'Undo',
-                onPressed: () =>
-                    unawaited(stories.setHidden(story.id, value: false)),
+                onPressed: () => unawaited(_setHidden(value: false)),
               ),
             ),
           );

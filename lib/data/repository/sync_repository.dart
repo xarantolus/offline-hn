@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 import 'package:offline_hn/data/policy/run_policy.dart';
 
 class SyncProgress {
@@ -169,15 +171,35 @@ class SyncRepository {
     ),
   );
 
-  Future<void> enqueue(int runId, SyncItemKind kind, Iterable<int> storyIds) =>
+  Future<void> enqueue(int runId, Iterable<SyncTarget> targets) =>
       _db.batch((batch) {
         batch.insertAll(_db.syncItems, [
-          for (final id in storyIds)
-            SyncItemsCompanion.insert(runId: runId, kind: kind, storyId: id),
+          for (final target in targets)
+            SyncItemsCompanion.insert(
+              runId: runId,
+              kind: target.kind,
+              target: target.stored,
+            ),
         ], mode: InsertMode.insertOrIgnore);
       });
 
-  Future<List<int>> pendingStoryIds(int runId, SyncItemKind kind) async {
+  Future<List<StoryId>> pendingThreads(int runId) async => [
+    for (final target in await _pending(runId, SyncItemKind.comments))
+      if (target case ThreadTarget(:final storyId)) storyId,
+  ];
+
+  Future<List<StoryId>> pendingPages(int runId) async => [
+    for (final target in await _pending(runId, SyncItemKind.page))
+      if (target case PageTarget(:final storyId)) storyId,
+  ];
+
+  /// Numbers of link copies.
+  Future<List<int>> pendingLinks(int runId) async => [
+    for (final target in await _pending(runId, SyncItemKind.link))
+      if (target case LinkTarget(:final linkId)) linkId,
+  ];
+
+  Future<List<SyncTarget>> _pending(int runId, SyncItemKind kind) async {
     final rows =
         await (_db.select(_db.syncItems)
               ..where(
@@ -188,23 +210,23 @@ class SyncRepository {
               )
               ..orderBy([(i) => OrderingTerm.asc(i.rowId)]))
             .get();
-    return [for (final row in rows) row.storyId];
+    return [for (final row in rows) SyncTarget.fromStored(kind, row.target)];
   }
 
-  Future<Map<int, SyncItemStatus>> itemStatuses(
-    int runId,
-    SyncItemKind kind,
-  ) async {
-    final rows = await (_db.select(
-      _db.syncItems,
-    )..where((i) => i.runId.equals(runId) & i.kind.equalsValue(kind))).get();
-    return {for (final row in rows) row.storyId: row.status};
+  Future<Map<StoryId, SyncItemStatus>> threadStatuses(int runId) async {
+    final rows =
+        await (_db.select(_db.syncItems)..where(
+              (i) =>
+                  i.runId.equals(runId) &
+                  i.kind.equalsValue(SyncItemKind.comments),
+            ))
+            .get();
+    return {for (final row in rows) StoryId.fromStored(row.target): row.status};
   }
 
   Future<void> markItem(
     int runId,
-    SyncItemKind kind,
-    int storyId,
+    SyncTarget target,
     SyncItemStatus status,
     DateTime now, {
     String? error,
@@ -214,8 +236,8 @@ class SyncRepository {
     await (_db.update(_db.syncItems)..where(
           (i) =>
               i.runId.equals(runId) &
-              i.kind.equalsValue(kind) &
-              i.storyId.equals(storyId),
+              i.kind.equalsValue(target.kind) &
+              i.target.equals(target.stored),
         ))
         .write(
           SyncItemsCompanion(

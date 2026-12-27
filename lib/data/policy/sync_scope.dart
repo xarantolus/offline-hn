@@ -1,4 +1,5 @@
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 /// How far down each feed a run goes. A feed's list has 500 ids; a thread
 /// each for four of them would be most of a gigabyte a day.
@@ -24,20 +25,24 @@ class ThreadCandidate {
     this.lastOpenedAt,
     this.storyTime,
     this.commentCount,
+    this.fetchedCount,
   });
 
-  final int storyId;
+  final StoryId storyId;
   final bool saved;
   final DateTime? commentsFetchedAt;
   final DateTime? lastOpenedAt;
   final DateTime? storyTime;
   final int? commentCount;
+
+  /// What [commentCount] was when the comments were fetched.
+  final int? fetchedCount;
 }
 
 /// One id list with the feeds merged by rank, so every feed's front page comes
 /// before the tail of any one.
-List<int> interleavedByRank(Map<FeedKind, List<int>> rankings) {
-  final chosen = <int>{};
+List<StoryId> interleavedByRank(Map<FeedKind, List<StoryId>> rankings) {
+  final chosen = <StoryId>{};
   final deepest = rankings.values.fold(
     0,
     (m, l) => l.length > m ? l.length : m,
@@ -54,8 +59,8 @@ List<int> interleavedByRank(Map<FeedKind, List<int>> rankings) {
 /// Threads the user opened since [keepFrom] come first, newest first, then
 /// saved ones, then the feeds in rank order, then every other stored thread
 /// younger than [storedRefreshWindow], newest first.
-List<int> selectCommentTargets({
-  required List<int> feedOrder,
+List<StoryId> selectCommentTargets({
+  required List<StoryId> feedOrder,
   required List<ThreadCandidate> stored,
   required DateTime now,
   required DateTime keepFrom,
@@ -78,7 +83,7 @@ List<int> selectCommentTargets({
           .toList()
         ..sort((a, b) => b.storyTime!.compareTo(a.storyTime!));
 
-  final ordered = <int>{
+  final ordered = <StoryId>{
     for (final t in opened) t.storyId,
     for (final t in saved) t.storyId,
     ...feedOrder,
@@ -86,15 +91,15 @@ List<int> selectCommentTargets({
   };
   return [
     for (final id in ordered)
-      if (!_fresh(known[id], now)) id,
+      if (!_fresh(known[id], now) && !_upToDate(id, known[id])) id,
   ];
 }
 
 /// What the light refresh fetches comments for: threads never fetched, and
 /// threads whose comment count differs from what was stored before the
 /// listing was refreshed. Feed order, minus anything fetched a moment ago.
-List<int> selectChangedThreads({
-  required List<int> feedOrder,
+List<StoryId> selectChangedThreads({
+  required List<StoryId> feedOrder,
   required List<ThreadCandidate> before,
   required List<ThreadCandidate> after,
   required DateTime now,
@@ -103,13 +108,22 @@ List<int> selectChangedThreads({
   final is_ = {for (final t in after) t.storyId: t};
   return [
     for (final id in feedOrder.toSet())
-      if (is_[id] case final now_? when !_fresh(now_, now))
+      if (is_[id] case final now_?
+          when !_fresh(now_, now) && !_upToDate(id, now_))
         if (now_.commentsFetchedAt == null ||
             was[id] == null ||
-            was[id]!.commentCount != now_.commentCount)
+            was[id]!.commentCount != now_.commentCount ||
+            id is LobstersStoryId)
           id,
   ];
 }
+
+/// Lobsters is asked for a thread only when it is new or its comment count
+/// has changed, in every kind of update.
+bool _upToDate(StoryId id, ThreadCandidate? thread) =>
+    id is LobstersStoryId &&
+    thread?.commentsFetchedAt != null &&
+    thread!.commentCount == thread.fetchedCount;
 
 bool _stillMoving(ThreadCandidate thread, DateTime now) {
   bool recent(DateTime? at) =>

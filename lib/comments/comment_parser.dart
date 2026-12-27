@@ -2,22 +2,37 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:offline_hn/comments/bare_links.dart';
 import 'package:offline_hn/comments/comment_block.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 
 const _maxLinkLabel = 44;
 final _quoteMark = RegExp(r'^(>(?!=)\s*)+');
 final _whitespace = RegExp(r'\s+');
 
 /// HN comment markup is `<p>`, `<i>`, `<a>` and `<pre><code>`; quoting is the
-/// convention of starting a paragraph with ">".
-List<CommentBlock> parseCommentHtml(String? source) {
-  if (source == null || source.trim().isEmpty) return const [];
+/// convention of starting a paragraph with ">". Lobsters sends rendered
+/// Markdown, which adds real quotes, lists and headings.
+List<CommentBlock> parseCommentHtml(String? source) =>
+    source == null || source.trim().isEmpty
+    ? const []
+    : _blocksOf(html_parser.parseFragment(source).nodes);
+
+const _paragraphTags = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'};
+
+List<CommentBlock> _blocksOf(List<Node> source) {
   final blocks = <CommentBlock>[];
   var inlines = <Inline>[];
 
+  // Waits for the first paragraph of its list item.
+  String? bullet;
+
   void flush() {
-    final line = _trimmed(inlines);
+    var line = _trimmed(inlines);
     inlines = [];
     if (line.isEmpty) return;
+    if (bullet != null) {
+      line = _trimmed([TextRun(bullet!), ...line]);
+      bullet = null;
+    }
     final quoted = _unquoted(line);
     if (quoted == null) {
       blocks.add(Paragraph(line));
@@ -31,21 +46,62 @@ List<CommentBlock> parseCommentHtml(String? source) {
     }
   }
 
-  for (final node in html_parser.parseFragment(source).nodes) {
-    if (node is Element && node.localName == 'pre') {
-      flush();
-      final code = dedent(node.text);
-      if (code.isNotEmpty) blocks.add(CodeBlock(code));
-    } else if (node is Element && node.localName == 'p') {
-      flush();
-      _collect(node, inlines, italic: false);
-      flush();
-    } else {
-      _collect(node, inlines, italic: false);
+  void visit(List<Node> nodes) {
+    for (final node in nodes) {
+      final tag = node is Element ? node.localName : null;
+      if (tag == 'pre') {
+        flush();
+        final code = dedent(node.text ?? '');
+        if (code.isNotEmpty) blocks.add(CodeBlock(code));
+      } else if (_paragraphTags.contains(tag)) {
+        flush();
+        _collect(node, inlines, italic: false);
+        flush();
+      } else if (tag == 'blockquote') {
+        flush();
+        blocks.addAll(_quoted(_blocksOf(node.nodes)));
+      } else if (tag == 'ul' || tag == 'ol') {
+        flush();
+        var number = 1;
+        for (final item in node.children.where((e) => e.localName == 'li')) {
+          bullet = tag == 'ol' ? '${number++}. ' : '• ';
+          visit(item.nodes);
+          flush();
+          bullet = null;
+        }
+      } else {
+        _collect(node, inlines, italic: false);
+      }
     }
   }
+
+  visit(source);
   flush();
   return blocks;
+}
+
+/// [blocks] as one quote, broken only by code, which is shown as it is.
+List<CommentBlock> _quoted(List<CommentBlock> blocks) {
+  final out = <CommentBlock>[];
+  var paragraphs = <List<Inline>>[];
+  void close() {
+    if (paragraphs.isNotEmpty) out.add(Quote(paragraphs));
+    paragraphs = [];
+  }
+
+  for (final block in blocks) {
+    switch (block) {
+      case Paragraph(:final inlines):
+        paragraphs.add(inlines);
+      case Quote(paragraphs: final inner):
+        paragraphs.addAll(inner);
+      case CodeBlock():
+        close();
+        out.add(block);
+    }
+  }
+  close();
+  return out;
 }
 
 void _collect(
@@ -66,7 +122,11 @@ void _collect(
       out.add(
         uri == null
             ? TextRun(part.text, italic: italic)
-            : LinkRun(uri: uri, label: part.text, itemId: hnItemId(uri)),
+            : LinkRun(
+                uri: uri,
+                label: part.text,
+                discussion: DiscussionLink.of(uri),
+              ),
       );
     }
     return;
@@ -83,7 +143,7 @@ void _collect(
           LinkRun(
             uri: uri,
             label: shortLinkLabel(uri, label),
-            itemId: hnItemId(uri),
+            discussion: DiscussionLink.of(uri),
           ),
         );
       }
@@ -180,17 +240,6 @@ List<Uri> linksInHtml(String? source) => [
 
 Iterable<Uri> _linksOf(List<Inline> inlines) =>
     inlines.whereType<LinkRun>().map((run) => run.uri);
-
-int? hnItemId(Uri uri) {
-  final host = uri.host.startsWith('www.') ? uri.host.substring(4) : uri.host;
-  if (host != 'news.ycombinator.com' || uri.path != '/item') return null;
-  return int.tryParse(uri.queryParameters['id'] ?? '');
-}
-
-/// The comment an HN item link points into. HN's "context" links name the
-/// thread and put the comment in the fragment: `item?id=<story>#<comment>`.
-int? hnCommentAnchor(Uri uri) =>
-    hnItemId(uri) == null ? null : int.tryParse(uri.fragment);
 
 /// HN cuts long link text at 70 characters and adds "...", which can end
 /// mid-word; the real address is shown instead, shortened to fit a line.

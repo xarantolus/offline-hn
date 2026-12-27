@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 
 @immutable
 sealed class Inline {
@@ -13,13 +14,13 @@ class TextRun extends Inline {
 }
 
 class LinkRun extends Inline {
-  const LinkRun({required this.uri, required this.label, this.itemId});
+  const LinkRun({required this.uri, required this.label, this.discussion});
 
   final Uri uri;
   final String label;
 
-  /// Set when the link points at a Hacker News item.
-  final int? itemId;
+  /// Set when the link points at a Hacker News or Lobsters discussion.
+  final DiscussionLink? discussion;
 }
 
 @immutable

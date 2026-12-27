@@ -1,5 +1,6 @@
 import 'package:offline_hn/data/db/database.dart';
 import 'package:offline_hn/data/model/comment_order.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 class ArrangedComment {
   const ArrangedComment({required this.row, required this.descendants});
@@ -23,7 +24,7 @@ List<ArrangedComment> arrangeComments(
   CommentOrder order,
 ) {
   final ids = {for (final row in rows) row.id};
-  final replies = <int, List<CommentRow>>{};
+  final replies = <CommentId, List<CommentRow>>{};
   final roots = <CommentRow>[];
   for (final row in rows) {
     final parent = row.parentId;
@@ -59,7 +60,7 @@ int Function(CommentRow, CommentRow) _topLevelComparator(CommentOrder order) {
     final left = a.time?.millisecondsSinceEpoch ?? 0;
     final right = b.time?.millisecondsSinceEpoch ?? 0;
     final c = left.compareTo(right);
-    return c != 0 ? c : a.id.compareTo(b.id);
+    return c != 0 ? c : a.position.compareTo(b.position);
   }
 
   return switch (order) {

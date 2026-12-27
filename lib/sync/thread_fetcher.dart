@@ -1,6 +1,7 @@
-import 'package:offline_hn/data/api/hn_reader.dart';
 import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/api/story_reader.dart';
 import 'package:offline_hn/data/model/comment_tree.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/repository/story_repository.dart';
 
 /// Fetches one thread and stores it: Algolia's tree, with the top level in
@@ -10,11 +11,11 @@ class ThreadFetcher {
 
   static const worstCase = Duration(seconds: 60);
 
-  final HnReader _source;
+  final StoryReader _source;
   final StoryRepository _stories;
 
   /// The error text, or null when the thread was stored.
-  Future<String?> refresh(int id, DateTime now) async {
+  Future<String?> refresh(StoryId id, DateTime now) async {
     try {
       final thread = await _load(id).timeout(worstCase);
       if (thread == null) return 'not found';
@@ -28,7 +29,7 @@ class ThreadFetcher {
     }
   }
 
-  Future<RemoteThread?> _load(int id) async {
+  Future<RemoteThread?> _load(StoryId id) async {
     final thread = await _source.thread(id);
     return thread == null ? null : inHnOrder(thread);
   }
@@ -36,7 +37,7 @@ class ThreadFetcher {
   Future<RemoteThread> inHnOrder(RemoteThread thread) async {
     final id = thread.story.id;
     final ranked = thread.comments.length < 2
-        ? const <int>[]
+        ? const <CommentId>[]
         : await _rankedOrEmpty(id);
     return RemoteThread(
       story: thread.story,
@@ -44,7 +45,7 @@ class ThreadFetcher {
     );
   }
 
-  Future<List<int>> _rankedOrEmpty(int id) async {
+  Future<List<CommentId>> _rankedOrEmpty(StoryId id) async {
     try {
       return await _source.rankedTopLevel(id);
     } on Exception {

@@ -1,6 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:offline_hn/app_services.dart';
-import 'package:offline_hn/data/repository/story_repository.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
 import 'package:offline_hn/pages/feed/empty_feed.dart';
 import 'package:offline_hn/pages/feed/story_entry_tile.dart';
 import 'package:offline_hn/ui/small_caps.dart';
@@ -22,6 +24,18 @@ class _SearchPageState extends State<SearchPage> {
   final _focus = FocusNode();
   final _place = StoryListPlace();
   Stream<List<FeedEntry>>? _results;
+  bool _showSite = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readSites());
+  }
+
+  Future<void> _readSites() async {
+    final settings = await widget.services.settings.load();
+    if (mounted) setState(() => _showSite = settings.mixesSites);
+  }
 
   @override
   void dispose() {
@@ -122,6 +136,7 @@ class _SearchPageState extends State<SearchPage> {
                   entry: entries[index],
                   entries: entries,
                   now: now,
+                  showSite: _showSite,
                   onOpen: () {
                     _focus.unfocus();
                     _place.remember(id);

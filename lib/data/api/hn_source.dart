@@ -2,11 +2,12 @@ import 'package:offline_hn/data/api/algolia_client.dart';
 import 'package:offline_hn/data/api/endpoints.dart';
 import 'package:offline_hn/data/api/firebase_client.dart';
 import 'package:offline_hn/data/api/hn_http.dart';
-import 'package:offline_hn/data/api/hn_reader.dart';
 import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
-class HnSource implements HnReader {
+class HnSource {
   const HnSource({required this.algolia, required this.firebase});
 
   factory HnSource.create({HnHttp? http}) {
@@ -22,15 +23,13 @@ class HnSource implements HnReader {
   final AlgoliaClient algolia;
   final FirebaseClient firebase;
 
-  @override
-  Future<List<int>> ranking(FeedKind kind) => firebase.ranking(kind);
+  Future<List<HnStoryId>> ranking(HnFeed feed) => firebase.ranking(feed);
 
   /// Metadata in the order of [ids]. Ids neither source knows are omitted;
   /// an Algolia failure propagates rather than costing one Firebase request
   /// per id.
-  @override
-  Future<List<RemoteStory>> stories(List<int> ids) async {
-    final found = <int, RemoteStory>{};
+  Future<List<RemoteStory>> stories(List<HnStoryId> ids) async {
+    final found = <StoryId, RemoteStory>{};
     for (var i = 0; i < ids.length; i += HnEndpoints.maxIdsPerSearch) {
       final chunk = ids.sublist(
         i,
@@ -55,16 +54,26 @@ class HnSource implements HnReader {
 
   /// A story Algolia has not indexed yet comes back from Firebase with no
   /// comments: its tree would take one request per comment.
-  @override
-  Future<RemoteThread?> thread(int id) async {
-    final indexed = await algolia.thread(id);
-    if (indexed != null) return indexed;
+  Future<RemoteThread?> thread(HnStoryId id) async {
+    final indexed = await algolia.item(id.number);
+    return indexed is RemoteThread ? indexed : await _bareThread(id);
+  }
+
+  Future<RemoteThread?> _bareThread(HnStoryId id) async {
     final story = await firebase.story(id);
     if (story == null) return null;
     return RemoteThread(story: story, comments: const []);
   }
 
-  @override
-  Future<List<int>> rankedTopLevel(int storyId) async =>
-      (await firebase.story(storyId))?.kids ?? const [];
+  /// The whole thread, also when the link names one of its comments.
+  Future<RemoteThread?> linkedThread(HnItemLink link) async =>
+      switch (await algolia.item(link.number)) {
+        final RemoteThread thread => thread,
+        CommentOfStory(:final storyId?) => await thread(storyId),
+        CommentOfStory() => null,
+        null => await _bareThread(HnStoryId(link.number)),
+      };
+
+  Future<List<HnCommentId>> rankedTopLevel(HnStoryId id) async =>
+      (await firebase.story(id))?.kids ?? const [];
 }

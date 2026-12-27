@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/policy/story_search.dart';
+
+import '../ids.dart';
 
 final now = DateTime.utc(2026, 10, 11);
 
@@ -13,7 +16,7 @@ SearchDoc doc(
   int daysOld = 1,
   bool saved = false,
 }) => SearchDoc(
-  id: id,
+  id: HnStoryId(id),
   title: title,
   domain: domain,
   by: by,
@@ -24,7 +27,7 @@ SearchDoc doc(
 );
 
 List<int> find(String query, List<SearchDoc> docs) => [
-  for (final d in rankStories(query, docs, now)) d.id,
+  for (final d in rankStories(query, docs, now)) d.id.number,
 ];
 
 void main() {

@@ -5,7 +5,9 @@ import 'package:offline_hn/data/api/firebase_json.dart';
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/model/domain.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
+import '../ids.dart';
 import 'fixtures.dart';
 
 void main() {
@@ -14,7 +16,7 @@ void main() {
 
     test('reads the story fields the feed needs', () {
       final first = stories.first;
-      expect(first.id, 49977979);
+      expect(first.id.number, 49977979);
       expect(first.title, 'Mistral Large 4');
       expect(first.by, 'Philpax');
       expect(first.commentCount, 1211);
@@ -25,7 +27,7 @@ void main() {
 
     test('an Ask HN hit carries its text and no url', () {
       final ask = stories.last;
-      expect(ask.id, 50031461);
+      expect(ask.id.number, 50031461);
       expect(ask.url, isNull);
       expect(ask.text, contains('pitch decks'));
     });
@@ -46,16 +48,19 @@ void main() {
   });
 
   group('Algolia item tree', () {
-    final thread = parseThread(fixture('algolia_item.json'))!;
+    final thread = parseItem(fixture('algolia_item.json'))! as RemoteThread;
 
     test('keeps the nesting and the comment order of the response', () {
-      expect(thread.story.id, 50031269);
+      expect(thread.story.id.number, 50031269);
       expect(thread.comments.length, 3);
       final first = thread.comments.first;
-      expect(first.parentId, 50031269);
       expect(first.by, isNotNull);
       expect(first.time, isNotNull);
-      expect(thread.comments.map((c) => c.id), [50031374, 50031379, 50031382]);
+      expect(thread.comments.map((c) => c.id.number), [
+        50031374,
+        50031379,
+        50031382,
+      ]);
     });
 
     test('counts every comment in the tree', () {
@@ -66,19 +71,31 @@ void main() {
     });
 
     test('a node without id or a non-object root yields nothing', () {
-      expect(parseThread({'children': <Object?>[]}), isNull);
-      expect(parseThread(null), isNull);
+      expect(parseItem({'children': <Object?>[]}), isNull);
+      expect(parseItem(null), isNull);
     });
 
     test('a comment with neither text nor author is deleted', () {
-      final parsed = parseThread({
-        'id': 1,
-        'title': 't',
-        'children': [
-          {'id': 2, 'text': null, 'author': null, 'children': <Object?>[]},
-          {'id': 3, 'text': 'hi', 'author': 'a', 'children': <Object?>[]},
-        ],
-      })!;
+      final parsed =
+          parseItem({
+                'id': 1,
+                'title': 't',
+                'children': [
+                  {
+                    'id': 2,
+                    'text': null,
+                    'author': null,
+                    'children': <Object?>[],
+                  },
+                  {
+                    'id': 3,
+                    'text': 'hi',
+                    'author': 'a',
+                    'children': <Object?>[],
+                  },
+                ],
+              })!
+              as RemoteThread;
       expect(parsed.comments.map((c) => c.deleted), [true, false]);
     });
   });
@@ -86,7 +103,7 @@ void main() {
   group('Firebase items', () {
     test('ranking is a list of ids and ignores junk entries', () {
       expect(parseRanking(fixture('firebase_topstories.json')).length, 12);
-      expect(parseRanking([1, 'x', null, 2]), [1, 2]);
+      expect(numbersOf(parseRanking([1, 'x', null, 2])), [1, 2]);
       expect(parseRanking(null), isEmpty);
     });
 
@@ -120,7 +137,6 @@ void main() {
 
     test('comment flags are read', () {
       final comment = parseFirebaseComment(fixture('firebase_comment.json'))!;
-      expect(comment.parentId, 50031269);
       expect(comment.text, 'not ideal');
       expect(
         parseFirebaseComment(fixture('firebase_deleted_comment.json'))!.deleted,
@@ -135,16 +151,20 @@ void main() {
 
   group('Endpoints', () {
     test('batch search names every id and asks for as many hits', () {
-      final uri = HnEndpoints.algoliaStories([1, 2, 3]);
+      final uri = HnEndpoints.algoliaStories([
+        const HnStoryId(1),
+        const HnStoryId(2),
+        const HnStoryId(3),
+      ]);
       expect(uri.host, 'hn.algolia.com');
       expect(uri.queryParameters['tags'], 'story,(story_1,story_2,story_3)');
       expect(uri.queryParameters['hitsPerPage'], '3');
     });
 
     test('each feed has its own distinct path', () {
-      final paths = {for (final k in FeedKind.values) HnEndpoints.feed(k).path};
-      expect(paths.length, FeedKind.values.length);
-      expect(HnEndpoints.feed(FeedKind.ask).path, endsWith('askstories.json'));
+      final paths = {for (final k in HnFeed.values) HnEndpoints.feed(k).path};
+      expect(paths.length, HnFeed.values.length);
+      expect(HnEndpoints.feed(HnFeed.ask).path, endsWith('askstories.json'));
     });
   });
 
@@ -161,14 +181,14 @@ void main() {
         'time': 'yesterday',
         'kids': [1, 'x', null, 2],
       })!;
-      expect(story.id, 7);
+      expect(story.id.number, 7);
       expect(story.title, isNull);
       expect(story.url, isNull);
       expect(story.by, isNull);
       expect(story.points, isNull);
       expect(story.commentCount, 5);
       expect(story.time, isNull);
-      expect(story.kids, [1, 2]);
+      expect([for (final kid in story.kids) kid.number], [1, 2]);
     });
 
     test('an unknown item type falls back to a story', () {
@@ -201,27 +221,29 @@ void main() {
           },
         ],
       });
-      expect(hits.map((h) => h.id), [9, 10]);
+      expect(hits.map((h) => h.id.number), [9, 10]);
       expect(hits.first.title, isNull);
       expect(hits.first.points, isNull);
       expect(hits.last.type, ItemType.job);
     });
 
     test('a bad node drops its subtree and nothing else', () {
-      final thread = parseThread({
-        'id': 1,
-        'children': [
-          {
-            'id': 'bad',
-            'children': [
-              {'id': 5},
-            ],
-          },
-          {'id': 2, 'author': 3, 'text': 'hi', 'created_at_i': 'x'},
-          'junk',
-        ],
-      })!;
-      expect(thread.comments.map((c) => c.id), [2]);
+      final thread =
+          parseItem({
+                'id': 1,
+                'children': [
+                  {
+                    'id': 'bad',
+                    'children': [
+                      {'id': 5},
+                    ],
+                  },
+                  {'id': 2, 'author': 3, 'text': 'hi', 'created_at_i': 'x'},
+                  'junk',
+                ],
+              })!
+              as RemoteThread;
+      expect(thread.comments.map((c) => c.id.number), [2]);
       expect(thread.comments.single.by, isNull);
       expect(thread.comments.single.time, isNull);
       expect(thread.story.commentCount, 1);

@@ -6,6 +6,7 @@ import 'package:offline_hn/app_services_scope.dart';
 import 'package:offline_hn/comments/comment_block.dart';
 import 'package:offline_hn/comments/comment_parser.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/story_source.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/pages/story_opener.dart';
@@ -22,12 +23,14 @@ class ThreadHeaderView extends StatefulWidget {
     required this.newComments,
     required this.textSize,
     required this.onLink,
+    this.onSwitch,
   });
 
-  final int storyId;
+  final StoryId storyId;
   final int newComments;
   final double textSize;
   final LinkHandler onLink;
+  final ValueChanged<StoryId>? onSwitch;
 
   @override
   State<ThreadHeaderView> createState() => _ThreadHeaderViewState();
@@ -39,6 +42,12 @@ class _ThreadHeaderViewState extends State<ThreadHeaderView> {
     widget.storyId,
   );
   late final Stream<PageCopyRow?> _page = _services.pages.watch(widget.storyId);
+  late final Stream<StoryRow?> _elsewhere =
+      Stream.fromFuture(_services.settings.load()).asyncExpand(
+        (settings) => settings.mixesSites
+            ? _services.stories.watchElsewhere(widget.storyId)
+            : const Stream.empty(),
+      );
   late final Stream<ConnectionKind> _connection = _services.sync.connection;
   String? _bodyHtml;
   List<CommentBlock> _body = const [];
@@ -72,22 +81,43 @@ class _ThreadHeaderViewState extends State<ThreadHeaderView> {
           stream: _page,
           builder: (context, page) => StreamBuilder<ConnectionKind>(
             stream: _connection,
-            builder: (context, connection) =>
-                _build(row, page.data, connection.data),
+            builder: (context, connection) => StreamBuilder<StoryRow?>(
+              stream: _elsewhere,
+              builder: (context, elsewhere) =>
+                  _build(row, page.data, connection.data, elsewhere.data),
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _build(StoryRow story, PageCopyRow? page, ConnectionKind? connection) {
+  Widget _build(
+    StoryRow story,
+    PageCopyRow? page,
+    ConnectionKind? connection,
+    StoryRow? elsewhere,
+  ) {
+    final onSwitch = widget.onSwitch;
     final opener = StoryOpener(_services);
     final url = story.url == null ? null : Uri.tryParse(story.url!);
     final body = _bodyOf(story.body);
     final copy = copyInfoFor(story, page, _fetched);
     return ThreadHeader(
       title: story.title,
-      source: storySource(domain: story.domain, title: story.title),
+      source: storySource(
+        domain: story.domain,
+        title: story.title,
+        site: story.id.site,
+      ),
+      site: story.id.site.label,
+      elsewhere: elsewhere == null || onSwitch == null
+          ? null
+          : (
+              site: elsewhere.id.site.label,
+              comments: elsewhere.commentCount,
+              open: () => onSwitch(elsewhere.id),
+            ),
       author: story.by,
       points: story.points,
       comments: story.commentCount,
@@ -105,17 +135,15 @@ class _ThreadHeaderViewState extends State<ThreadHeaderView> {
       onOpenArticle: url == null
           ? null
           : () => unawaited(opener.openArticle(context, story)),
-      onOpenDiscussion: () => unawaited(
-        opener.openWeb(context, StoryOpener.discussionUri(story.id)),
-      ),
+      onOpenDiscussion: () =>
+          unawaited(opener.openWeb(context, story.id.discussion)),
       onOpenLive: url == null
           ? null
           : () => unawaited(opener.openWeb(context, url)),
       onToggleSaved: () =>
           unawaited(_services.stories.setSaved(story.id, value: !story.saved)),
-      onShare: () => unawaited(
-        opener.share(story.title, url ?? StoryOpener.discussionUri(story.id)),
-      ),
+      onShare: () =>
+          unawaited(opener.share(story.title, url ?? story.id.discussion)),
     );
   }
 }

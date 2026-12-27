@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
@@ -32,7 +33,8 @@ void main() {
   final at = DateTime.utc(2026, 10, 10, 6);
 
   StoryRow story(int id, String? url) => StoryRow(
-    id: id,
+    searchKey: id,
+    id: HnStoryId(id),
     title: 'Story $id',
     url: url,
     commentCount: 0,
@@ -60,7 +62,8 @@ void main() {
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     await StoryRepository(db).upsertStories([
-      for (final id in [1, 2]) RemoteStory(id: id, title: 'Story $id'),
+      for (final id in [1, 2])
+        RemoteStory(id: HnStoryId(id), title: 'Story $id'),
     ], at);
     pages = PageRepository(db);
     files = tempPageFiles();
@@ -85,7 +88,7 @@ void main() {
   tearDown(() => db.close());
 
   Future<PageCopyRow> stored(int id) async =>
-      (await pages.forStories([id]))[id]!;
+      (await pages.forStories([HnStoryId(id)]))[HnStoryId(id)]!;
 
   test('a captured page is recorded under pages/ with its size', () async {
     final status = await saver().save(
@@ -95,7 +98,7 @@ void main() {
 
     expect(status, PageStatus.ok);
     final row = await stored(1);
-    expect(row.relativePath, 'pages/1.mhtml');
+    expect(row.relativePath, 'pages/hn-1.mhtml');
     expect(row.kind, PageKind.mhtml);
     expect(row.bytes, 5);
     expect(files.fileFor(row.relativePath!).existsSync(), isTrue);
@@ -127,7 +130,7 @@ void main() {
       PageStatus.tooLarge,
     );
     expect((await stored(1)).status, PageStatus.tooLarge);
-    expect(files.fileFor('pages/1.mhtml').existsSync(), isFalse);
+    expect(files.fileFor('pages/hn-1.mhtml').existsSync(), isFalse);
   });
 
   test('the plugin refusing a big page is the same', () async {
@@ -167,7 +170,7 @@ void main() {
       await saver().save(story(1, 'https://example.com/a'), settings),
       isNull,
     );
-    expect(await pages.forStories([1]), isEmpty);
+    expect(await pages.forStories([const HnStoryId(1)]), isEmpty);
   });
 
   test('the same failure with a connection is the page failing', () async {
@@ -194,8 +197,8 @@ void main() {
     );
     final row = await stored(1);
     expect(row.kind, PageKind.pdf);
-    expect(row.relativePath, 'pages/1.pdf');
-    expect(files.fileFor('pages/1.pdf').readAsBytesSync().length, 6);
+    expect(row.relativePath, 'pages/hn-1.pdf');
+    expect(files.fileFor('pages/hn-1.pdf').readAsBytesSync().length, 6);
   });
 
   test('a link that ends in .pdf skips the WebView', () async {
@@ -231,7 +234,7 @@ void main() {
     await started.future;
     s.cancel();
     expect(await result, isNull);
-    expect(await pages.forStories([1]), isEmpty);
+    expect(await pages.forStories([const HnStoryId(1)]), isEmpty);
   });
 
   test('cancelling reaches every capture in flight', () async {
@@ -283,11 +286,11 @@ void main() {
             ),
           ).download(
             Uri.parse('https://e.com/x.pdf'),
-            files.fileFor('pages/1.pdf'),
+            files.fileFor('pages/hn-1.pdf'),
             maxBytes: 100,
           );
       expect(result, isA<PdfFailed>());
-      expect(files.fileFor('pages/1.pdf').existsSync(), isFalse);
+      expect(files.fileFor('pages/hn-1.pdf').existsSync(), isFalse);
     });
 
     test('a declared size over the limit is not downloaded', () async {
@@ -302,7 +305,7 @@ void main() {
             ),
           ).download(
             Uri.parse('https://e.com/x.pdf'),
-            files.fileFor('pages/1.pdf'),
+            files.fileFor('pages/hn-1.pdf'),
             maxBytes: 100,
           );
       expect(result, isA<PdfTooLarge>());
@@ -322,13 +325,13 @@ void main() {
             ),
           ).download(
             Uri.parse('https://e.com/x.pdf'),
-            files.fileFor('pages/1.pdf'),
+            files.fileFor('pages/hn-1.pdf'),
             maxBytes: 100,
           );
       expect(result, isA<PdfTooLarge>());
-      expect(files.fileFor('pages/1.pdf').existsSync(), isFalse);
+      expect(files.fileFor('pages/hn-1.pdf').existsSync(), isFalse);
       expect(
-        File('${files.fileFor('pages/1.pdf').path}.part').existsSync(),
+        File('${files.fileFor('pages/hn-1.pdf').path}.part').existsSync(),
         isFalse,
       );
     });
@@ -342,7 +345,7 @@ void main() {
             ),
           ).download(
             Uri.parse('https://e.com/x.pdf'),
-            files.fileFor('pages/1.pdf'),
+            files.fileFor('pages/hn-1.pdf'),
             maxBytes: 100,
           );
       expect((result as PdfFailed).reason, contains('404'));
@@ -360,7 +363,7 @@ void main() {
             }),
           ).download(
             Uri.parse('https://e.com/x.pdf'),
-            files.fileFor('pages/1.pdf'),
+            files.fileFor('pages/hn-1.pdf'),
             maxBytes: 100,
           );
       expect(result, isA<PdfFailed>());

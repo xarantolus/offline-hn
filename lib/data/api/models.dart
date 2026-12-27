@@ -1,3 +1,5 @@
+import 'package:offline_hn/data/model/item_ids.dart';
+
 enum ItemType { story, job, poll, comment, pollopt }
 
 class RemoteStory {
@@ -14,7 +16,7 @@ class RemoteStory {
     this.kids = const [],
   });
 
-  final int id;
+  final StoryId id;
   final String? title;
   final Uri? url;
   final String? by;
@@ -25,13 +27,12 @@ class RemoteStory {
   final String? text;
 
   /// Top-level comment ids in HN's ranked order. Only Firebase carries them.
-  final List<int> kids;
+  final List<HnCommentId> kids;
 }
 
 class RemoteComment {
   const RemoteComment({
     required this.id,
-    this.parentId,
     this.by,
     this.text,
     this.time,
@@ -40,8 +41,7 @@ class RemoteComment {
     this.children = const [],
   });
 
-  final int id;
-  final int? parentId;
+  final CommentId id;
   final String? by;
   final String? text;
   final DateTime? time;
@@ -50,16 +50,20 @@ class RemoteComment {
   final List<RemoteComment> children;
 }
 
-class RemoteThread {
-  const RemoteThread({
-    required this.story,
-    required this.comments,
-    this.containingStoryId,
-  });
+class RemoteThread extends HnItem {
+  const RemoteThread({required this.story, required this.comments});
 
   final RemoteStory story;
   final List<RemoteComment> comments;
+}
 
-  /// For an item that is a comment: the story it belongs to.
-  final int? containingStoryId;
+/// What an HN item number turns out to be.
+sealed class HnItem {
+  const HnItem();
+}
+
+class CommentOfStory extends HnItem {
+  const CommentOfStory(this.storyId);
+
+  final HnStoryId? storyId;
 }

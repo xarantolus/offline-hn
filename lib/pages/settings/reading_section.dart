@@ -19,7 +19,7 @@ final _sample = parseCommentHtml(
 );
 
 String _orderLabel(CommentOrder order) => switch (order) {
-  CommentOrder.hn => 'HN order',
+  CommentOrder.hn => 'Site order',
   CommentOrder.oldest => 'Oldest first',
   CommentOrder.newest => 'Newest first',
 };
@@ -86,8 +86,8 @@ class _ReadingSectionState extends State<ReadingSection> {
         ListTile(
           title: Text('Comment order', style: t.label),
           subtitle: Text(
-            'HN order is the ranking the site shows; replies '
-            'always read oldest first',
+            'Site order is the ranking the site itself shows. The other two '
+            'only move top-level comments',
             style: t.hint,
           ),
         ),

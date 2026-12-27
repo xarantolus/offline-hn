@@ -16,7 +16,6 @@ FirebaseItem _$FirebaseItemFromJson(Map<String, dynamic> json) => FirebaseItem(
   descendants: lenientInt(json['descendants']),
   time: epochSeconds(json['time']),
   text: lenientString(json['text']),
-  parent: lenientInt(json['parent']),
   kids: json['kids'] == null ? const [] : lenientIds(json['kids']),
   dead: json['dead'] == null ? false : lenientBool(json['dead']),
   deleted: json['deleted'] == null ? false : lenientBool(json['deleted']),

@@ -1,35 +1,38 @@
 import 'package:drift/drift.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 extension ThreadStateCollapsed on ThreadStateRow {
-  Set<int> get collapsed => decodeIds(collapsedIds);
+  Set<CommentId> get collapsed => decodeIds(collapsedIds);
 }
 
-Set<int> decodeIds(String raw) => {
-  for (final part in raw.split(',')) ?int.tryParse(part),
+Set<CommentId> decodeIds(String raw) => {
+  for (final part in raw.split(','))
+    if (part.isNotEmpty) CommentId.fromStored(part),
 };
 
-String encodeIds(Set<int> ids) => ids.join(',');
+String encodeIds(Set<CommentId> ids) =>
+    [for (final id in ids) id.stored].join(',');
 
 class ThreadStateRepository {
   const ThreadStateRepository(this._db);
 
   final AppDatabase _db;
 
-  Stream<ThreadStateRow?> watch(int storyId) => (_db.select(
+  Stream<ThreadStateRow?> watch(StoryId storyId) => (_db.select(
     _db.threadStates,
-  )..where((t) => t.storyId.equals(storyId))).watchSingleOrNull();
+  )..where((t) => t.storyId.equalsValue(storyId))).watchSingleOrNull();
 
   /// The seen marker only moves forward, and only here: a background refresh
   /// never calls this.
   Future<void> markOpened(
-    int storyId,
+    StoryId storyId,
     DateTime now, {
     DateTime? seenUpToCommentTime,
   }) => _db.transaction(() async {
     final existing = await (_db.select(
       _db.threadStates,
-    )..where((t) => t.storyId.equals(storyId))).getSingleOrNull();
+    )..where((t) => t.storyId.equalsValue(storyId))).getSingleOrNull();
     final previous = existing?.seenUpToCommentTime;
     final seen = switch ((previous, seenUpToCommentTime)) {
       (final a?, final b?) => a.isAfter(b) ? a : b,
@@ -49,20 +52,23 @@ class ThreadStateRepository {
   });
 
   /// Does not count as opening the thread.
-  Future<void> setCollapsed(int storyId, Set<int> ids, DateTime now) =>
-      _db.transaction(() async {
-        final existing = await (_db.select(
-          _db.threadStates,
-        )..where((t) => t.storyId.equals(storyId))).getSingleOrNull();
-        await _db
-            .into(_db.threadStates)
-            .insertOnConflictUpdate(
-              ThreadStatesCompanion(
-                storyId: Value(storyId),
-                lastOpenedAt: Value(existing?.lastOpenedAt ?? now),
-                seenUpToCommentTime: Value(existing?.seenUpToCommentTime),
-                collapsedIds: Value(encodeIds(ids)),
-              ),
-            );
-      });
+  Future<void> setCollapsed(
+    StoryId storyId,
+    Set<CommentId> ids,
+    DateTime now,
+  ) => _db.transaction(() async {
+    final existing = await (_db.select(
+      _db.threadStates,
+    )..where((t) => t.storyId.equalsValue(storyId))).getSingleOrNull();
+    await _db
+        .into(_db.threadStates)
+        .insertOnConflictUpdate(
+          ThreadStatesCompanion(
+            storyId: Value(storyId),
+            lastOpenedAt: Value(existing?.lastOpenedAt ?? now),
+            seenUpToCommentTime: Value(existing?.seenUpToCommentTime),
+            collapsedIds: Value(encodeIds(ids)),
+          ),
+        );
+  });
 }

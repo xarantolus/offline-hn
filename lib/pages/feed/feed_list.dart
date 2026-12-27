@@ -1,12 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:offline_hn/app_services.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/local_day.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
 import 'package:offline_hn/data/policy/read_hiding.dart';
-import 'package:offline_hn/data/repository/story_repository.dart';
 import 'package:offline_hn/pages/feed/empty_feed.dart';
 import 'package:offline_hn/pages/feed/story_entry_tile.dart';
 import 'package:offline_hn/ui/reveal.dart';
@@ -18,23 +20,25 @@ class FeedList extends StatefulWidget {
   const FeedList({
     super.key,
     required this.services,
-    required this.kind,
+    required this.kinds,
     required this.day,
     required this.storeEmpty,
     required this.hideRead,
+    required this.showSite,
     required this.onRefresh,
     required this.onShowRead,
   });
 
   final AppServices services;
 
-  /// Null lists the bookmarked stories, whatever the day.
-  final FeedKind? kind;
+  /// The feeds to mix. None lists the bookmarked stories, whatever the day.
+  final List<FeedKind> kinds;
   final LocalDay? day;
   final bool storeEmpty;
 
   /// Leaves out the stories already read. The saved list ignores it.
   final bool hideRead;
+  final bool showSite;
   final Future<void> Function() onRefresh;
   final VoidCallback onShowRead;
 
@@ -46,24 +50,24 @@ class _FeedListState extends State<FeedList> {
   late Stream<List<FeedEntry>> _entries = _watch();
   late ReadHiding _hiding = ReadHiding(_hides);
   final _place = StoryListPlace();
-  final _closing = <int>{};
-  final _opening = <int>{};
+  final _closing = <StoryId>{};
+  final _opening = <StoryId>{};
   Timer? _settle;
 
-  bool get _hides => widget.hideRead && widget.kind != null;
+  bool get _hides => widget.hideRead && widget.kinds.isNotEmpty;
 
   Stream<List<FeedEntry>> _watch() {
-    final kind = widget.kind;
     final day = widget.day;
-    return kind == null || day == null
+    return widget.kinds.isEmpty || day == null
         ? widget.services.stories.watchSaved()
-        : widget.services.stories.watchFeed(kind, dayBoundsUtc(day));
+        : widget.services.stories.watchFeeds(widget.kinds, dayBoundsUtc(day));
   }
 
   @override
   void didUpdateWidget(FeedList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.kind != widget.kind || oldWidget.day != widget.day) {
+    if (!listEquals(oldWidget.kinds, widget.kinds) ||
+        oldWidget.day != widget.day) {
       _entries = _watch();
       _hiding = ReadHiding(_hides);
       _closing.clear();
@@ -113,7 +117,7 @@ class _FeedListState extends State<FeedList> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   child: SizedBox(
                     height: box.maxHeight,
-                    child: widget.kind == null
+                    child: widget.kinds.isEmpty
                         ? EmptyMessage(
                             title: 'Nothing saved',
                             hint:
@@ -140,7 +144,10 @@ class _FeedListState extends State<FeedList> {
     final allRead = _hiding.hidesAll(entries);
     return LayoutBuilder(
       builder: (context, box) => ListView.builder(
-        key: PageStorageKey<(FeedKind?, LocalDay?)>((widget.kind, widget.day)),
+        key: PageStorageKey<(FeedKind?, LocalDay?)>((
+          widget.kinds.firstOrNull,
+          widget.day,
+        )),
         controller: _place.controller,
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewPaddingOf(context).bottom,
@@ -175,6 +182,7 @@ class _FeedListState extends State<FeedList> {
                   entry: entry,
                   entries: shown,
                   now: now,
+                  showSite: widget.showSite,
                   onOpen: () => _place.remember(id),
                   onViewed: (viewed) => _place.show(
                     viewed,

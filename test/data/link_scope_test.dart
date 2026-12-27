@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/capture_scope.dart';
 import 'package:offline_hn/data/policy/link_scope.dart';
+
+import '../ids.dart';
 
 String _a(String url) => '<a href="$url">x</a>';
 
@@ -13,7 +16,7 @@ List<String> _links(
 }) => [
   for (final uri in linksInComments(
     comments,
-    storyId: storyId,
+    storyId: HnStoryId(storyId),
     storyUrl: storyUrl,
   ))
     uri.toString(),
@@ -86,7 +89,11 @@ void main() {
 
   group('links in a story text', () {
     List<String> body(String? html, {String? storyUrl}) => [
-      for (final uri in linksInBody(html, storyId: 1, storyUrl: storyUrl))
+      for (final uri in linksInBody(
+        html,
+        storyId: const HnStoryId(1),
+        storyUrl: storyUrl,
+      ))
         uri.toString(),
     ];
 
@@ -124,33 +131,43 @@ void main() {
     test('every story with a text gives links, ranked or not', () {
       final plan = planLinks(
         ranked: {
-          FeedKind.top: [1],
+          HnFeed.top: [const HnStoryId(1)],
         },
         bookmarked: const [],
         topComments: const {},
         storyUrls: const {},
         storyTexts: {
-          1: _a('https://a.example/1'),
-          99: _a('https://a.example/99'),
+          const HnStoryId(1): _a('https://a.example/1'),
+          const HnStoryId(99): _a('https://a.example/99'),
         },
       );
-      expect(plan.byStory[99]?.single.toString(), 'https://a.example/99');
-      expect(plan.byStory[1]?.single.toString(), 'https://a.example/1');
+      expect(
+        plan.byStory[const HnStoryId(99)]?.single.toString(),
+        'https://a.example/99',
+      );
+      expect(
+        plan.byStory[const HnStoryId(1)]?.single.toString(),
+        'https://a.example/1',
+      );
     });
 
     test('text links come before comment links and are not repeated', () {
       final plan = planLinks(
         ranked: {
-          FeedKind.top: [1, 2],
+          HnFeed.top: [const HnStoryId(1), const HnStoryId(2)],
         },
         bookmarked: const [],
         topComments: {
-          1: [_a('https://a.example/c1'), _a('https://a.example/t2')],
-          2: [_a('https://a.example/c2')],
+          const HnStoryId(1): [
+            _a('https://a.example/c1'),
+            _a('https://a.example/t2'),
+          ],
+          const HnStoryId(2): [_a('https://a.example/c2')],
         },
         storyUrls: const {},
         storyTexts: {
-          2: '${_a('https://a.example/t2')}${_a('https://a.example/t3')}',
+          const HnStoryId(2):
+              '${_a('https://a.example/t2')}${_a('https://a.example/t3')}',
         },
       );
       expect(
@@ -162,38 +179,41 @@ void main() {
           'https://a.example/c2',
         ],
       );
-      expect(plan.byStory[1], hasLength(2));
+      expect(plan.byStory[const HnStoryId(1)], hasLength(2));
     });
 
     test('takes the front of each feed and every bookmark', () {
       final plan = planLinks(
         ranked: {
-          FeedKind.top: [for (var i = 1; i <= 40; i++) i],
-          FeedKind.ask: [100],
+          HnFeed.top: [for (var i = 1; i <= 40; i++) HnStoryId(i)],
+          HnFeed.ask: [const HnStoryId(100)],
         },
-        bookmarked: [500],
+        bookmarked: [const HnStoryId(500)],
         topComments: {
-          1: [_a('https://a.example/1')],
-          30: [_a('https://a.example/30')],
-          31: [_a('https://a.example/31')],
-          100: [_a('https://a.example/100')],
-          500: [_a('https://a.example/500')],
+          const HnStoryId(1): [_a('https://a.example/1')],
+          const HnStoryId(30): [_a('https://a.example/30')],
+          const HnStoryId(31): [_a('https://a.example/31')],
+          const HnStoryId(100): [_a('https://a.example/100')],
+          const HnStoryId(500): [_a('https://a.example/500')],
         },
         storyUrls: const {},
       );
-      expect(plan.byStory.keys, containsAll([1, 30, 100, 500]));
-      expect(plan.byStory.keys, isNot(contains(31)));
+      expect(numbersOf(plan.byStory.keys), containsAll([1, 30, 100, 500]));
+      expect(numbersOf(plan.byStory.keys), isNot(contains(31)));
     });
 
     test('a link shared by stories is one address', () {
       final plan = planLinks(
         ranked: {
-          FeedKind.top: [1, 2],
+          HnFeed.top: [const HnStoryId(1), const HnStoryId(2)],
         },
         bookmarked: const [],
         topComments: {
-          1: [_a('https://a.example/p#a')],
-          2: [_a('https://a.example/p#b'), _a('https://a.example/q')],
+          const HnStoryId(1): [_a('https://a.example/p#a')],
+          const HnStoryId(2): [
+            _a('https://a.example/p#b'),
+            _a('https://a.example/q'),
+          ],
         },
         storyUrls: const {},
       );
@@ -201,20 +221,20 @@ void main() {
         [for (final u in plan.addresses) u.toString()],
         ['https://a.example/p', 'https://a.example/q'],
       );
-      expect(plan.byStory[2], hasLength(2));
+      expect(plan.byStory[const HnStoryId(2)], hasLength(2));
     });
 
     test('feeds are interleaved by rank', () {
       final plan = planLinks(
         ranked: {
-          FeedKind.top: [1, 2],
-          FeedKind.best: [3, 4],
+          HnFeed.top: [const HnStoryId(1), const HnStoryId(2)],
+          HnFeed.best: [const HnStoryId(3), const HnStoryId(4)],
         },
-        bookmarked: [9],
+        bookmarked: [const HnStoryId(9)],
         topComments: const {},
         storyUrls: const {},
       );
-      expect(plan.byStory.keys.toList(), [1, 3, 2, 4, 9]);
+      expect(numbersOf(plan.byStory.keys), [1, 3, 2, 4, 9]);
     });
   });
 

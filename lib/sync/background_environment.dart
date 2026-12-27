@@ -1,11 +1,12 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:offline_hn/capture/filter_lists.dart';
-import 'package:offline_hn/data/api/hn_source.dart';
+import 'package:offline_hn/data/api/site_source.dart';
 import 'package:offline_hn/data/db/database.dart';
 import 'package:offline_hn/data/prune_service.dart';
 import 'package:offline_hn/data/repository/link_repository.dart';
 import 'package:offline_hn/data/repository/page_repository.dart';
 import 'package:offline_hn/data/repository/retention_repository.dart';
+import 'package:offline_hn/data/repository/settings_hold.dart';
 import 'package:offline_hn/data/repository/settings_store.dart';
 import 'package:offline_hn/data/repository/story_repository.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
@@ -14,9 +15,9 @@ import 'package:offline_hn/sync/filter_list_sync.dart';
 import 'package:offline_hn/sync/foreground_marker.dart';
 import 'package:offline_hn/sync/live_progress.dart';
 import 'package:offline_hn/sync/page_files.dart';
-import 'package:offline_hn/sync/power_saver.dart';
 import 'package:offline_hn/sync/page_saver.dart';
 import 'package:offline_hn/sync/pdf_downloader.dart';
+import 'package:offline_hn/sync/power_saver.dart';
 import 'package:offline_hn/sync/scheduler.dart';
 import 'package:offline_hn/sync/sync_notifier.dart';
 import 'package:offline_hn/sync/sync_runner.dart';
@@ -68,7 +69,7 @@ class BackgroundEnvironment {
         pages: pages,
         links: links,
         settings: settings,
-        source: HnSource.create(),
+        source: SiteSource.create(lobstersHold: SettingsHold(settings)),
         probe: probe,
         power: PluginPowerSaver(),
         saver: PageSaver(

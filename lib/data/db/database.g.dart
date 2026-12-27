@@ -8,15 +8,31 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $StoriesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  static const VerificationMeta _searchKeyMeta = const VerificationMeta(
+    'searchKey',
+  );
   @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
+  late final GeneratedColumn<int> searchKey = GeneratedColumn<int>(
+    'search_key',
     aliasedName,
     false,
+    hasAutoIncrement: true,
     type: DriftSqlType.int,
     requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
   );
+  @override
+  late final GeneratedColumnWithTypeConverter<StoryId, String> id =
+      GeneratedColumn<String>(
+        'id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+      ).withConverter<StoryId>($StoriesTable.$converterid);
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
@@ -136,6 +152,16 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _commentsFetchedCountMeta =
+      const VerificationMeta('commentsFetchedCount');
+  @override
+  late final GeneratedColumn<int> commentsFetchedCount = GeneratedColumn<int>(
+    'comments_fetched_count',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _readMeta = const VerificationMeta('read');
   @override
   late final GeneratedColumn<bool> read = GeneratedColumn<bool>(
@@ -188,6 +214,7 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
   );
   @override
   List<GeneratedColumn> get $columns => [
+    searchKey,
     id,
     title,
     url,
@@ -201,6 +228,7 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
     firstSeen,
     lastSeen,
     commentsFetchedAt,
+    commentsFetchedCount,
     read,
     saved,
     savedAt,
@@ -218,8 +246,11 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    if (data.containsKey('search_key')) {
+      context.handle(
+        _searchKeyMeta,
+        searchKey.isAcceptableOrUnknown(data['search_key']!, _searchKeyMeta),
+      );
     }
     if (data.containsKey('title')) {
       context.handle(
@@ -302,6 +333,15 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
         ),
       );
     }
+    if (data.containsKey('comments_fetched_count')) {
+      context.handle(
+        _commentsFetchedCountMeta,
+        commentsFetchedCount.isAcceptableOrUnknown(
+          data['comments_fetched_count']!,
+          _commentsFetchedCountMeta,
+        ),
+      );
+    }
     if (data.containsKey('read')) {
       context.handle(
         _readMeta,
@@ -330,15 +370,21 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {id};
+  Set<GeneratedColumn> get $primaryKey => {searchKey};
   @override
   StoryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return StoryRow(
-      id: attachedDatabase.typeMapping.read(
+      searchKey: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
-        data['${effectivePrefix}id'],
+        data['${effectivePrefix}search_key'],
       )!,
+      id: $StoriesTable.$converterid.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}id'],
+        )!,
+      ),
       title: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}title'],
@@ -387,6 +433,10 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}comments_fetched_at'],
       ),
+      commentsFetchedCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}comments_fetched_count'],
+      ),
       read: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}read'],
@@ -410,10 +460,14 @@ class $StoriesTable extends Stories with TableInfo<$StoriesTable, StoryRow> {
   $StoriesTable createAlias(String alias) {
     return $StoriesTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<StoryId, String> $converterid = const StoryIdConverter();
 }
 
 class StoryRow extends DataClass implements Insertable<StoryRow> {
-  final int id;
+  /// Ties the row to the search index, which only takes numbers.
+  final int searchKey;
+  final StoryId id;
   final String title;
   final String? url;
   final String? domain;
@@ -426,11 +480,15 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   final DateTime firstSeen;
   final DateTime lastSeen;
   final DateTime? commentsFetchedAt;
+
+  /// What [commentCount] was when the comments were fetched.
+  final int? commentsFetchedCount;
   final bool read;
   final bool saved;
   final DateTime? savedAt;
   final bool hidden;
   const StoryRow({
+    required this.searchKey,
     required this.id,
     required this.title,
     this.url,
@@ -444,6 +502,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
     required this.firstSeen,
     required this.lastSeen,
     this.commentsFetchedAt,
+    this.commentsFetchedCount,
     required this.read,
     required this.saved,
     this.savedAt,
@@ -452,7 +511,10 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
+    map['search_key'] = Variable<int>(searchKey);
+    {
+      map['id'] = Variable<String>($StoriesTable.$converterid.toSql(id));
+    }
     map['title'] = Variable<String>(title);
     if (!nullToAbsent || url != null) {
       map['url'] = Variable<String>(url);
@@ -479,6 +541,9 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
     if (!nullToAbsent || commentsFetchedAt != null) {
       map['comments_fetched_at'] = Variable<DateTime>(commentsFetchedAt);
     }
+    if (!nullToAbsent || commentsFetchedCount != null) {
+      map['comments_fetched_count'] = Variable<int>(commentsFetchedCount);
+    }
     map['read'] = Variable<bool>(read);
     map['saved'] = Variable<bool>(saved);
     if (!nullToAbsent || savedAt != null) {
@@ -490,6 +555,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
 
   StoriesCompanion toCompanion(bool nullToAbsent) {
     return StoriesCompanion(
+      searchKey: Value(searchKey),
       id: Value(id),
       title: Value(title),
       url: url == null && nullToAbsent ? const Value.absent() : Value(url),
@@ -509,6 +575,9 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
       commentsFetchedAt: commentsFetchedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(commentsFetchedAt),
+      commentsFetchedCount: commentsFetchedCount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(commentsFetchedCount),
       read: Value(read),
       saved: Value(saved),
       savedAt: savedAt == null && nullToAbsent
@@ -524,7 +593,8 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return StoryRow(
-      id: serializer.fromJson<int>(json['id']),
+      searchKey: serializer.fromJson<int>(json['searchKey']),
+      id: serializer.fromJson<StoryId>(json['id']),
       title: serializer.fromJson<String>(json['title']),
       url: serializer.fromJson<String?>(json['url']),
       domain: serializer.fromJson<String?>(json['domain']),
@@ -539,6 +609,9 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
       commentsFetchedAt: serializer.fromJson<DateTime?>(
         json['commentsFetchedAt'],
       ),
+      commentsFetchedCount: serializer.fromJson<int?>(
+        json['commentsFetchedCount'],
+      ),
       read: serializer.fromJson<bool>(json['read']),
       saved: serializer.fromJson<bool>(json['saved']),
       savedAt: serializer.fromJson<DateTime?>(json['savedAt']),
@@ -549,7 +622,8 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
+      'searchKey': serializer.toJson<int>(searchKey),
+      'id': serializer.toJson<StoryId>(id),
       'title': serializer.toJson<String>(title),
       'url': serializer.toJson<String?>(url),
       'domain': serializer.toJson<String?>(domain),
@@ -562,6 +636,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
       'firstSeen': serializer.toJson<DateTime>(firstSeen),
       'lastSeen': serializer.toJson<DateTime>(lastSeen),
       'commentsFetchedAt': serializer.toJson<DateTime?>(commentsFetchedAt),
+      'commentsFetchedCount': serializer.toJson<int?>(commentsFetchedCount),
       'read': serializer.toJson<bool>(read),
       'saved': serializer.toJson<bool>(saved),
       'savedAt': serializer.toJson<DateTime?>(savedAt),
@@ -570,7 +645,8 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   }
 
   StoryRow copyWith({
-    int? id,
+    int? searchKey,
+    StoryId? id,
     String? title,
     Value<String?> url = const Value.absent(),
     Value<String?> domain = const Value.absent(),
@@ -583,11 +659,13 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
     DateTime? firstSeen,
     DateTime? lastSeen,
     Value<DateTime?> commentsFetchedAt = const Value.absent(),
+    Value<int?> commentsFetchedCount = const Value.absent(),
     bool? read,
     bool? saved,
     Value<DateTime?> savedAt = const Value.absent(),
     bool? hidden,
   }) => StoryRow(
+    searchKey: searchKey ?? this.searchKey,
     id: id ?? this.id,
     title: title ?? this.title,
     url: url.present ? url.value : this.url,
@@ -603,6 +681,9 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
     commentsFetchedAt: commentsFetchedAt.present
         ? commentsFetchedAt.value
         : this.commentsFetchedAt,
+    commentsFetchedCount: commentsFetchedCount.present
+        ? commentsFetchedCount.value
+        : this.commentsFetchedCount,
     read: read ?? this.read,
     saved: saved ?? this.saved,
     savedAt: savedAt.present ? savedAt.value : this.savedAt,
@@ -610,6 +691,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   );
   StoryRow copyWithCompanion(StoriesCompanion data) {
     return StoryRow(
+      searchKey: data.searchKey.present ? data.searchKey.value : this.searchKey,
       id: data.id.present ? data.id.value : this.id,
       title: data.title.present ? data.title.value : this.title,
       url: data.url.present ? data.url.value : this.url,
@@ -627,6 +709,9 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
       commentsFetchedAt: data.commentsFetchedAt.present
           ? data.commentsFetchedAt.value
           : this.commentsFetchedAt,
+      commentsFetchedCount: data.commentsFetchedCount.present
+          ? data.commentsFetchedCount.value
+          : this.commentsFetchedCount,
       read: data.read.present ? data.read.value : this.read,
       saved: data.saved.present ? data.saved.value : this.saved,
       savedAt: data.savedAt.present ? data.savedAt.value : this.savedAt,
@@ -637,6 +722,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   @override
   String toString() {
     return (StringBuffer('StoryRow(')
+          ..write('searchKey: $searchKey, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('url: $url, ')
@@ -650,6 +736,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
           ..write('firstSeen: $firstSeen, ')
           ..write('lastSeen: $lastSeen, ')
           ..write('commentsFetchedAt: $commentsFetchedAt, ')
+          ..write('commentsFetchedCount: $commentsFetchedCount, ')
           ..write('read: $read, ')
           ..write('saved: $saved, ')
           ..write('savedAt: $savedAt, ')
@@ -660,6 +747,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
 
   @override
   int get hashCode => Object.hash(
+    searchKey,
     id,
     title,
     url,
@@ -673,6 +761,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
     firstSeen,
     lastSeen,
     commentsFetchedAt,
+    commentsFetchedCount,
     read,
     saved,
     savedAt,
@@ -682,6 +771,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is StoryRow &&
+          other.searchKey == this.searchKey &&
           other.id == this.id &&
           other.title == this.title &&
           other.url == this.url &&
@@ -695,6 +785,7 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
           other.firstSeen == this.firstSeen &&
           other.lastSeen == this.lastSeen &&
           other.commentsFetchedAt == this.commentsFetchedAt &&
+          other.commentsFetchedCount == this.commentsFetchedCount &&
           other.read == this.read &&
           other.saved == this.saved &&
           other.savedAt == this.savedAt &&
@@ -702,7 +793,8 @@ class StoryRow extends DataClass implements Insertable<StoryRow> {
 }
 
 class StoriesCompanion extends UpdateCompanion<StoryRow> {
-  final Value<int> id;
+  final Value<int> searchKey;
+  final Value<StoryId> id;
   final Value<String> title;
   final Value<String?> url;
   final Value<String?> domain;
@@ -715,11 +807,13 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
   final Value<DateTime> firstSeen;
   final Value<DateTime> lastSeen;
   final Value<DateTime?> commentsFetchedAt;
+  final Value<int?> commentsFetchedCount;
   final Value<bool> read;
   final Value<bool> saved;
   final Value<DateTime?> savedAt;
   final Value<bool> hidden;
   const StoriesCompanion({
+    this.searchKey = const Value.absent(),
     this.id = const Value.absent(),
     this.title = const Value.absent(),
     this.url = const Value.absent(),
@@ -733,13 +827,15 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
     this.firstSeen = const Value.absent(),
     this.lastSeen = const Value.absent(),
     this.commentsFetchedAt = const Value.absent(),
+    this.commentsFetchedCount = const Value.absent(),
     this.read = const Value.absent(),
     this.saved = const Value.absent(),
     this.savedAt = const Value.absent(),
     this.hidden = const Value.absent(),
   });
   StoriesCompanion.insert({
-    this.id = const Value.absent(),
+    this.searchKey = const Value.absent(),
+    required StoryId id,
     required String title,
     this.url = const Value.absent(),
     this.domain = const Value.absent(),
@@ -752,15 +848,18 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
     required DateTime firstSeen,
     required DateTime lastSeen,
     this.commentsFetchedAt = const Value.absent(),
+    this.commentsFetchedCount = const Value.absent(),
     this.read = const Value.absent(),
     this.saved = const Value.absent(),
     this.savedAt = const Value.absent(),
     this.hidden = const Value.absent(),
-  }) : title = Value(title),
+  }) : id = Value(id),
+       title = Value(title),
        firstSeen = Value(firstSeen),
        lastSeen = Value(lastSeen);
   static Insertable<StoryRow> custom({
-    Expression<int>? id,
+    Expression<int>? searchKey,
+    Expression<String>? id,
     Expression<String>? title,
     Expression<String>? url,
     Expression<String>? domain,
@@ -773,12 +872,14 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
     Expression<DateTime>? firstSeen,
     Expression<DateTime>? lastSeen,
     Expression<DateTime>? commentsFetchedAt,
+    Expression<int>? commentsFetchedCount,
     Expression<bool>? read,
     Expression<bool>? saved,
     Expression<DateTime>? savedAt,
     Expression<bool>? hidden,
   }) {
     return RawValuesInsertable({
+      if (searchKey != null) 'search_key': searchKey,
       if (id != null) 'id': id,
       if (title != null) 'title': title,
       if (url != null) 'url': url,
@@ -792,6 +893,8 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
       if (firstSeen != null) 'first_seen': firstSeen,
       if (lastSeen != null) 'last_seen': lastSeen,
       if (commentsFetchedAt != null) 'comments_fetched_at': commentsFetchedAt,
+      if (commentsFetchedCount != null)
+        'comments_fetched_count': commentsFetchedCount,
       if (read != null) 'read': read,
       if (saved != null) 'saved': saved,
       if (savedAt != null) 'saved_at': savedAt,
@@ -800,7 +903,8 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
   }
 
   StoriesCompanion copyWith({
-    Value<int>? id,
+    Value<int>? searchKey,
+    Value<StoryId>? id,
     Value<String>? title,
     Value<String?>? url,
     Value<String?>? domain,
@@ -813,12 +917,14 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
     Value<DateTime>? firstSeen,
     Value<DateTime>? lastSeen,
     Value<DateTime?>? commentsFetchedAt,
+    Value<int?>? commentsFetchedCount,
     Value<bool>? read,
     Value<bool>? saved,
     Value<DateTime?>? savedAt,
     Value<bool>? hidden,
   }) {
     return StoriesCompanion(
+      searchKey: searchKey ?? this.searchKey,
       id: id ?? this.id,
       title: title ?? this.title,
       url: url ?? this.url,
@@ -832,6 +938,7 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
       firstSeen: firstSeen ?? this.firstSeen,
       lastSeen: lastSeen ?? this.lastSeen,
       commentsFetchedAt: commentsFetchedAt ?? this.commentsFetchedAt,
+      commentsFetchedCount: commentsFetchedCount ?? this.commentsFetchedCount,
       read: read ?? this.read,
       saved: saved ?? this.saved,
       savedAt: savedAt ?? this.savedAt,
@@ -842,8 +949,11 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (searchKey.present) {
+      map['search_key'] = Variable<int>(searchKey.value);
+    }
     if (id.present) {
-      map['id'] = Variable<int>(id.value);
+      map['id'] = Variable<String>($StoriesTable.$converterid.toSql(id.value));
     }
     if (title.present) {
       map['title'] = Variable<String>(title.value);
@@ -881,6 +991,9 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
     if (commentsFetchedAt.present) {
       map['comments_fetched_at'] = Variable<DateTime>(commentsFetchedAt.value);
     }
+    if (commentsFetchedCount.present) {
+      map['comments_fetched_count'] = Variable<int>(commentsFetchedCount.value);
+    }
     if (read.present) {
       map['read'] = Variable<bool>(read.value);
     }
@@ -899,6 +1012,7 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
   @override
   String toString() {
     return (StringBuffer('StoriesCompanion(')
+          ..write('searchKey: $searchKey, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
           ..write('url: $url, ')
@@ -912,6 +1026,7 @@ class StoriesCompanion extends UpdateCompanion<StoryRow> {
           ..write('firstSeen: $firstSeen, ')
           ..write('lastSeen: $lastSeen, ')
           ..write('commentsFetchedAt: $commentsFetchedAt, ')
+          ..write('commentsFetchedCount: $commentsFetchedCount, ')
           ..write('read: $read, ')
           ..write('saved: $saved, ')
           ..write('savedAt: $savedAt, ')
@@ -927,40 +1042,36 @@ class $CommentsTable extends Comments
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $CommentsTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
   @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
+  late final GeneratedColumnWithTypeConverter<CommentId, String> id =
+      GeneratedColumn<String>(
+        'id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<CommentId>($CommentsTable.$converterid);
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES stories (id) ON DELETE CASCADE',
-    ),
-  );
-  static const VerificationMeta _parentIdMeta = const VerificationMeta(
-    'parentId',
-  );
+  late final GeneratedColumnWithTypeConverter<StoryId, String> storyId =
+      GeneratedColumn<String>(
+        'story_id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES stories (id) ON DELETE CASCADE',
+        ),
+      ).withConverter<StoryId>($CommentsTable.$converterstoryId);
   @override
-  late final GeneratedColumn<int> parentId = GeneratedColumn<int>(
-    'parent_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
+  late final GeneratedColumnWithTypeConverter<CommentId?, String> parentId =
+      GeneratedColumn<String>(
+        'parent_id',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<CommentId?>($CommentsTable.$converterparentIdn);
   static const VerificationMeta _authorMeta = const VerificationMeta('author');
   @override
   late final GeneratedColumn<String> author = GeneratedColumn<String>(
@@ -1061,23 +1172,6 @@ class $CommentsTable extends Comments
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('story_id')) {
-      context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_storyIdMeta);
-    }
-    if (data.containsKey('parent_id')) {
-      context.handle(
-        _parentIdMeta,
-        parentId.isAcceptableOrUnknown(data['parent_id']!, _parentIdMeta),
-      );
-    }
     if (data.containsKey('author')) {
       context.handle(
         _authorMeta,
@@ -1133,17 +1227,23 @@ class $CommentsTable extends Comments
   CommentRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return CommentRow(
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}id'],
-      )!,
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
-      )!,
-      parentId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}parent_id'],
+      id: $CommentsTable.$converterid.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}id'],
+        )!,
+      ),
+      storyId: $CommentsTable.$converterstoryId.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}story_id'],
+        )!,
+      ),
+      parentId: $CommentsTable.$converterparentIdn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}parent_id'],
+        ),
       ),
       author: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -1180,12 +1280,21 @@ class $CommentsTable extends Comments
   $CommentsTable createAlias(String alias) {
     return $CommentsTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<CommentId, String> $converterid =
+      const CommentIdConverter();
+  static TypeConverter<StoryId, String> $converterstoryId =
+      const StoryIdConverter();
+  static TypeConverter<CommentId, String> $converterparentId =
+      const CommentIdConverter();
+  static TypeConverter<CommentId?, String?> $converterparentIdn =
+      NullAwareTypeConverter.wrap($converterparentId);
 }
 
 class CommentRow extends DataClass implements Insertable<CommentRow> {
-  final int id;
-  final int storyId;
-  final int? parentId;
+  final CommentId id;
+  final StoryId storyId;
+  final CommentId? parentId;
   final String? author;
   final String? html;
   final DateTime? time;
@@ -1208,10 +1317,18 @@ class CommentRow extends DataClass implements Insertable<CommentRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['id'] = Variable<int>(id);
-    map['story_id'] = Variable<int>(storyId);
+    {
+      map['id'] = Variable<String>($CommentsTable.$converterid.toSql(id));
+    }
+    {
+      map['story_id'] = Variable<String>(
+        $CommentsTable.$converterstoryId.toSql(storyId),
+      );
+    }
     if (!nullToAbsent || parentId != null) {
-      map['parent_id'] = Variable<int>(parentId);
+      map['parent_id'] = Variable<String>(
+        $CommentsTable.$converterparentIdn.toSql(parentId),
+      );
     }
     if (!nullToAbsent || author != null) {
       map['author'] = Variable<String>(author);
@@ -1254,9 +1371,9 @@ class CommentRow extends DataClass implements Insertable<CommentRow> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return CommentRow(
-      id: serializer.fromJson<int>(json['id']),
-      storyId: serializer.fromJson<int>(json['storyId']),
-      parentId: serializer.fromJson<int?>(json['parentId']),
+      id: serializer.fromJson<CommentId>(json['id']),
+      storyId: serializer.fromJson<StoryId>(json['storyId']),
+      parentId: serializer.fromJson<CommentId?>(json['parentId']),
       author: serializer.fromJson<String?>(json['author']),
       html: serializer.fromJson<String?>(json['html']),
       time: serializer.fromJson<DateTime?>(json['time']),
@@ -1270,9 +1387,9 @@ class CommentRow extends DataClass implements Insertable<CommentRow> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'id': serializer.toJson<int>(id),
-      'storyId': serializer.toJson<int>(storyId),
-      'parentId': serializer.toJson<int?>(parentId),
+      'id': serializer.toJson<CommentId>(id),
+      'storyId': serializer.toJson<StoryId>(storyId),
+      'parentId': serializer.toJson<CommentId?>(parentId),
       'author': serializer.toJson<String?>(author),
       'html': serializer.toJson<String?>(html),
       'time': serializer.toJson<DateTime?>(time),
@@ -1284,9 +1401,9 @@ class CommentRow extends DataClass implements Insertable<CommentRow> {
   }
 
   CommentRow copyWith({
-    int? id,
-    int? storyId,
-    Value<int?> parentId = const Value.absent(),
+    CommentId? id,
+    StoryId? storyId,
+    Value<CommentId?> parentId = const Value.absent(),
     Value<String?> author = const Value.absent(),
     Value<String?> html = const Value.absent(),
     Value<DateTime?> time = const Value.absent(),
@@ -1368,9 +1485,9 @@ class CommentRow extends DataClass implements Insertable<CommentRow> {
 }
 
 class CommentsCompanion extends UpdateCompanion<CommentRow> {
-  final Value<int> id;
-  final Value<int> storyId;
-  final Value<int?> parentId;
+  final Value<CommentId> id;
+  final Value<StoryId> storyId;
+  final Value<CommentId?> parentId;
   final Value<String?> author;
   final Value<String?> html;
   final Value<DateTime?> time;
@@ -1378,6 +1495,7 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
   final Value<int> depth;
   final Value<bool> dead;
   final Value<bool> deleted;
+  final Value<int> rowid;
   const CommentsCompanion({
     this.id = const Value.absent(),
     this.storyId = const Value.absent(),
@@ -1389,10 +1507,11 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
     this.depth = const Value.absent(),
     this.dead = const Value.absent(),
     this.deleted = const Value.absent(),
+    this.rowid = const Value.absent(),
   });
   CommentsCompanion.insert({
-    this.id = const Value.absent(),
-    required int storyId,
+    required CommentId id,
+    required StoryId storyId,
     this.parentId = const Value.absent(),
     this.author = const Value.absent(),
     this.html = const Value.absent(),
@@ -1401,13 +1520,15 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
     required int depth,
     this.dead = const Value.absent(),
     this.deleted = const Value.absent(),
-  }) : storyId = Value(storyId),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       storyId = Value(storyId),
        position = Value(position),
        depth = Value(depth);
   static Insertable<CommentRow> custom({
-    Expression<int>? id,
-    Expression<int>? storyId,
-    Expression<int>? parentId,
+    Expression<String>? id,
+    Expression<String>? storyId,
+    Expression<String>? parentId,
     Expression<String>? author,
     Expression<String>? html,
     Expression<DateTime>? time,
@@ -1415,6 +1536,7 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
     Expression<int>? depth,
     Expression<bool>? dead,
     Expression<bool>? deleted,
+    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1427,13 +1549,14 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
       if (depth != null) 'depth': depth,
       if (dead != null) 'dead': dead,
       if (deleted != null) 'deleted': deleted,
+      if (rowid != null) 'rowid': rowid,
     });
   }
 
   CommentsCompanion copyWith({
-    Value<int>? id,
-    Value<int>? storyId,
-    Value<int?>? parentId,
+    Value<CommentId>? id,
+    Value<StoryId>? storyId,
+    Value<CommentId?>? parentId,
     Value<String?>? author,
     Value<String?>? html,
     Value<DateTime?>? time,
@@ -1441,6 +1564,7 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
     Value<int>? depth,
     Value<bool>? dead,
     Value<bool>? deleted,
+    Value<int>? rowid,
   }) {
     return CommentsCompanion(
       id: id ?? this.id,
@@ -1453,6 +1577,7 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
       depth: depth ?? this.depth,
       dead: dead ?? this.dead,
       deleted: deleted ?? this.deleted,
+      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -1460,13 +1585,17 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     if (id.present) {
-      map['id'] = Variable<int>(id.value);
+      map['id'] = Variable<String>($CommentsTable.$converterid.toSql(id.value));
     }
     if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+      map['story_id'] = Variable<String>(
+        $CommentsTable.$converterstoryId.toSql(storyId.value),
+      );
     }
     if (parentId.present) {
-      map['parent_id'] = Variable<int>(parentId.value);
+      map['parent_id'] = Variable<String>(
+        $CommentsTable.$converterparentIdn.toSql(parentId.value),
+      );
     }
     if (author.present) {
       map['author'] = Variable<String>(author.value);
@@ -1489,6 +1618,9 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
     if (deleted.present) {
       map['deleted'] = Variable<bool>(deleted.value);
     }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
     return map;
   }
 
@@ -1504,7 +1636,8 @@ class CommentsCompanion extends UpdateCompanion<CommentRow> {
           ..write('position: $position, ')
           ..write('depth: $depth, ')
           ..write('dead: $dead, ')
-          ..write('deleted: $deleted')
+          ..write('deleted: $deleted, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -1536,17 +1669,15 @@ class $FeedSnapshotsTable extends FeedSnapshots
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<FeedKind>($FeedSnapshotsTable.$converterfeedKind);
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
+  late final GeneratedColumnWithTypeConverter<StoryId, String> storyId =
+      GeneratedColumn<String>(
+        'story_id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<StoryId>($FeedSnapshotsTable.$converterstoryId);
   static const VerificationMeta _rankMeta = const VerificationMeta('rank');
   @override
   late final GeneratedColumn<int> rank = GeneratedColumn<int>(
@@ -1611,14 +1742,6 @@ class $FeedSnapshotsTable extends FeedSnapshots
     } else if (isInserting) {
       context.missing(_fetchIdMeta);
     }
-    if (data.containsKey('story_id')) {
-      context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_storyIdMeta);
-    }
     if (data.containsKey('rank')) {
       context.handle(
         _rankMeta,
@@ -1660,10 +1783,12 @@ class $FeedSnapshotsTable extends FeedSnapshots
           data['${effectivePrefix}feed_kind'],
         )!,
       ),
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
-      )!,
+      storyId: $FeedSnapshotsTable.$converterstoryId.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}story_id'],
+        )!,
+      ),
       rank: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}rank'],
@@ -1684,8 +1809,10 @@ class $FeedSnapshotsTable extends FeedSnapshots
     return $FeedSnapshotsTable(attachedDatabase, alias);
   }
 
-  static JsonTypeConverter2<FeedKind, String, String> $converterfeedKind =
-      const EnumNameConverter<FeedKind>(FeedKind.values);
+  static TypeConverter<FeedKind, String> $converterfeedKind =
+      const FeedKindConverter();
+  static TypeConverter<StoryId, String> $converterstoryId =
+      const StoryIdConverter();
 }
 
 class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
@@ -1693,7 +1820,7 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
   final FeedKind feedKind;
 
   /// No reference: a ranking is recorded before its stories are fetched.
-  final int storyId;
+  final StoryId storyId;
   final int rank;
   final DateTime fetchedAt;
 
@@ -1716,7 +1843,11 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
         $FeedSnapshotsTable.$converterfeedKind.toSql(feedKind),
       );
     }
-    map['story_id'] = Variable<int>(storyId);
+    {
+      map['story_id'] = Variable<String>(
+        $FeedSnapshotsTable.$converterstoryId.toSql(storyId),
+      );
+    }
     map['rank'] = Variable<int>(rank);
     map['fetched_at'] = Variable<DateTime>(fetchedAt);
     map['published'] = Variable<bool>(published);
@@ -1741,10 +1872,8 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return SnapshotRow(
       fetchId: serializer.fromJson<int>(json['fetchId']),
-      feedKind: $FeedSnapshotsTable.$converterfeedKind.fromJson(
-        serializer.fromJson<String>(json['feedKind']),
-      ),
-      storyId: serializer.fromJson<int>(json['storyId']),
+      feedKind: serializer.fromJson<FeedKind>(json['feedKind']),
+      storyId: serializer.fromJson<StoryId>(json['storyId']),
       rank: serializer.fromJson<int>(json['rank']),
       fetchedAt: serializer.fromJson<DateTime>(json['fetchedAt']),
       published: serializer.fromJson<bool>(json['published']),
@@ -1755,10 +1884,8 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'fetchId': serializer.toJson<int>(fetchId),
-      'feedKind': serializer.toJson<String>(
-        $FeedSnapshotsTable.$converterfeedKind.toJson(feedKind),
-      ),
-      'storyId': serializer.toJson<int>(storyId),
+      'feedKind': serializer.toJson<FeedKind>(feedKind),
+      'storyId': serializer.toJson<StoryId>(storyId),
       'rank': serializer.toJson<int>(rank),
       'fetchedAt': serializer.toJson<DateTime>(fetchedAt),
       'published': serializer.toJson<bool>(published),
@@ -1768,7 +1895,7 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
   SnapshotRow copyWith({
     int? fetchId,
     FeedKind? feedKind,
-    int? storyId,
+    StoryId? storyId,
     int? rank,
     DateTime? fetchedAt,
     bool? published,
@@ -1822,7 +1949,7 @@ class SnapshotRow extends DataClass implements Insertable<SnapshotRow> {
 class FeedSnapshotsCompanion extends UpdateCompanion<SnapshotRow> {
   final Value<int> fetchId;
   final Value<FeedKind> feedKind;
-  final Value<int> storyId;
+  final Value<StoryId> storyId;
   final Value<int> rank;
   final Value<DateTime> fetchedAt;
   final Value<bool> published;
@@ -1839,7 +1966,7 @@ class FeedSnapshotsCompanion extends UpdateCompanion<SnapshotRow> {
   FeedSnapshotsCompanion.insert({
     required int fetchId,
     required FeedKind feedKind,
-    required int storyId,
+    required StoryId storyId,
     required int rank,
     required DateTime fetchedAt,
     this.published = const Value.absent(),
@@ -1852,7 +1979,7 @@ class FeedSnapshotsCompanion extends UpdateCompanion<SnapshotRow> {
   static Insertable<SnapshotRow> custom({
     Expression<int>? fetchId,
     Expression<String>? feedKind,
-    Expression<int>? storyId,
+    Expression<String>? storyId,
     Expression<int>? rank,
     Expression<DateTime>? fetchedAt,
     Expression<bool>? published,
@@ -1872,7 +1999,7 @@ class FeedSnapshotsCompanion extends UpdateCompanion<SnapshotRow> {
   FeedSnapshotsCompanion copyWith({
     Value<int>? fetchId,
     Value<FeedKind>? feedKind,
-    Value<int>? storyId,
+    Value<StoryId>? storyId,
     Value<int>? rank,
     Value<DateTime>? fetchedAt,
     Value<bool>? published,
@@ -1901,7 +2028,9 @@ class FeedSnapshotsCompanion extends UpdateCompanion<SnapshotRow> {
       );
     }
     if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+      map['story_id'] = Variable<String>(
+        $FeedSnapshotsTable.$converterstoryId.toSql(storyId.value),
+      );
     }
     if (rank.present) {
       map['rank'] = Variable<int>(rank.value);
@@ -1939,20 +2068,18 @@ class $PageCopiesTable extends PageCopies
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $PageCopiesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES stories (id) ON DELETE CASCADE',
-    ),
-  );
+  late final GeneratedColumnWithTypeConverter<StoryId, String> storyId =
+      GeneratedColumn<String>(
+        'story_id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES stories (id) ON DELETE CASCADE',
+        ),
+      ).withConverter<StoryId>($PageCopiesTable.$converterstoryId);
   @override
   late final GeneratedColumnWithTypeConverter<PageKind, String> kind =
       GeneratedColumn<String>(
@@ -2046,12 +2173,6 @@ class $PageCopiesTable extends PageCopies
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('story_id')) {
-      context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
-      );
-    }
     if (data.containsKey('relative_path')) {
       context.handle(
         _relativePathMeta,
@@ -2099,10 +2220,12 @@ class $PageCopiesTable extends PageCopies
   PageCopyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return PageCopyRow(
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
-      )!,
+      storyId: $PageCopiesTable.$converterstoryId.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}story_id'],
+        )!,
+      ),
       kind: $PageCopiesTable.$converterkind.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.string,
@@ -2143,6 +2266,8 @@ class $PageCopiesTable extends PageCopies
     return $PageCopiesTable(attachedDatabase, alias);
   }
 
+  static TypeConverter<StoryId, String> $converterstoryId =
+      const StoryIdConverter();
   static JsonTypeConverter2<PageKind, String, String> $converterkind =
       const EnumNameConverter<PageKind>(PageKind.values);
   static JsonTypeConverter2<PageStatus, String, String> $converterstatus =
@@ -2150,7 +2275,7 @@ class $PageCopiesTable extends PageCopies
 }
 
 class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
-  final int storyId;
+  final StoryId storyId;
   final PageKind kind;
   final String? relativePath;
   final int bytes;
@@ -2171,7 +2296,11 @@ class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['story_id'] = Variable<int>(storyId);
+    {
+      map['story_id'] = Variable<String>(
+        $PageCopiesTable.$converterstoryId.toSql(storyId),
+      );
+    }
     {
       map['kind'] = Variable<String>(
         $PageCopiesTable.$converterkind.toSql(kind),
@@ -2221,7 +2350,7 @@ class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return PageCopyRow(
-      storyId: serializer.fromJson<int>(json['storyId']),
+      storyId: serializer.fromJson<StoryId>(json['storyId']),
       kind: $PageCopiesTable.$converterkind.fromJson(
         serializer.fromJson<String>(json['kind']),
       ),
@@ -2239,7 +2368,7 @@ class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'storyId': serializer.toJson<int>(storyId),
+      'storyId': serializer.toJson<StoryId>(storyId),
       'kind': serializer.toJson<String>(
         $PageCopiesTable.$converterkind.toJson(kind),
       ),
@@ -2255,7 +2384,7 @@ class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
   }
 
   PageCopyRow copyWith({
-    int? storyId,
+    StoryId? storyId,
     PageKind? kind,
     Value<String?> relativePath = const Value.absent(),
     int? bytes,
@@ -2333,7 +2462,7 @@ class PageCopyRow extends DataClass implements Insertable<PageCopyRow> {
 }
 
 class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
-  final Value<int> storyId;
+  final Value<StoryId> storyId;
   final Value<PageKind> kind;
   final Value<String?> relativePath;
   final Value<int> bytes;
@@ -2341,6 +2470,7 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
   final Value<PageStatus> status;
   final Value<String?> error;
   final Value<DateTime?> lastOpenedAt;
+  final Value<int> rowid;
   const PageCopiesCompanion({
     this.storyId = const Value.absent(),
     this.kind = const Value.absent(),
@@ -2350,9 +2480,10 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
     this.status = const Value.absent(),
     this.error = const Value.absent(),
     this.lastOpenedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
   });
   PageCopiesCompanion.insert({
-    this.storyId = const Value.absent(),
+    required StoryId storyId,
     required PageKind kind,
     this.relativePath = const Value.absent(),
     this.bytes = const Value.absent(),
@@ -2360,11 +2491,13 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
     required PageStatus status,
     this.error = const Value.absent(),
     this.lastOpenedAt = const Value.absent(),
-  }) : kind = Value(kind),
+    this.rowid = const Value.absent(),
+  }) : storyId = Value(storyId),
+       kind = Value(kind),
        capturedAt = Value(capturedAt),
        status = Value(status);
   static Insertable<PageCopyRow> custom({
-    Expression<int>? storyId,
+    Expression<String>? storyId,
     Expression<String>? kind,
     Expression<String>? relativePath,
     Expression<int>? bytes,
@@ -2372,6 +2505,7 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
     Expression<String>? status,
     Expression<String>? error,
     Expression<DateTime>? lastOpenedAt,
+    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (storyId != null) 'story_id': storyId,
@@ -2382,11 +2516,12 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
       if (status != null) 'status': status,
       if (error != null) 'error': error,
       if (lastOpenedAt != null) 'last_opened_at': lastOpenedAt,
+      if (rowid != null) 'rowid': rowid,
     });
   }
 
   PageCopiesCompanion copyWith({
-    Value<int>? storyId,
+    Value<StoryId>? storyId,
     Value<PageKind>? kind,
     Value<String?>? relativePath,
     Value<int>? bytes,
@@ -2394,6 +2529,7 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
     Value<PageStatus>? status,
     Value<String?>? error,
     Value<DateTime?>? lastOpenedAt,
+    Value<int>? rowid,
   }) {
     return PageCopiesCompanion(
       storyId: storyId ?? this.storyId,
@@ -2404,6 +2540,7 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
       status: status ?? this.status,
       error: error ?? this.error,
       lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
+      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -2411,7 +2548,9 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+      map['story_id'] = Variable<String>(
+        $PageCopiesTable.$converterstoryId.toSql(storyId.value),
+      );
     }
     if (kind.present) {
       map['kind'] = Variable<String>(
@@ -2438,6 +2577,9 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
     if (lastOpenedAt.present) {
       map['last_opened_at'] = Variable<DateTime>(lastOpenedAt.value);
     }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
     return map;
   }
 
@@ -2451,7 +2593,8 @@ class PageCopiesCompanion extends UpdateCompanion<PageCopyRow> {
           ..write('capturedAt: $capturedAt, ')
           ..write('status: $status, ')
           ..write('error: $error, ')
-          ..write('lastOpenedAt: $lastOpenedAt')
+          ..write('lastOpenedAt: $lastOpenedAt, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -3028,20 +3171,18 @@ class $LinkReferencesTable extends LinkReferences
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $LinkReferencesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES stories (id) ON DELETE CASCADE',
-    ),
-  );
+  late final GeneratedColumnWithTypeConverter<StoryId, String> storyId =
+      GeneratedColumn<String>(
+        'story_id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES stories (id) ON DELETE CASCADE',
+        ),
+      ).withConverter<StoryId>($LinkReferencesTable.$converterstoryId);
   static const VerificationMeta _linkIdMeta = const VerificationMeta('linkId');
   @override
   late final GeneratedColumn<int> linkId = GeneratedColumn<int>(
@@ -3068,14 +3209,6 @@ class $LinkReferencesTable extends LinkReferences
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('story_id')) {
-      context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_storyIdMeta);
-    }
     if (data.containsKey('link_id')) {
       context.handle(
         _linkIdMeta,
@@ -3093,10 +3226,12 @@ class $LinkReferencesTable extends LinkReferences
   LinkReferenceRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return LinkReferenceRow(
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
-      )!,
+      storyId: $LinkReferencesTable.$converterstoryId.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}story_id'],
+        )!,
+      ),
       linkId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}link_id'],
@@ -3108,17 +3243,24 @@ class $LinkReferencesTable extends LinkReferences
   $LinkReferencesTable createAlias(String alias) {
     return $LinkReferencesTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<StoryId, String> $converterstoryId =
+      const StoryIdConverter();
 }
 
 class LinkReferenceRow extends DataClass
     implements Insertable<LinkReferenceRow> {
-  final int storyId;
+  final StoryId storyId;
   final int linkId;
   const LinkReferenceRow({required this.storyId, required this.linkId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['story_id'] = Variable<int>(storyId);
+    {
+      map['story_id'] = Variable<String>(
+        $LinkReferencesTable.$converterstoryId.toSql(storyId),
+      );
+    }
     map['link_id'] = Variable<int>(linkId);
     return map;
   }
@@ -3136,7 +3278,7 @@ class LinkReferenceRow extends DataClass
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return LinkReferenceRow(
-      storyId: serializer.fromJson<int>(json['storyId']),
+      storyId: serializer.fromJson<StoryId>(json['storyId']),
       linkId: serializer.fromJson<int>(json['linkId']),
     );
   }
@@ -3144,15 +3286,16 @@ class LinkReferenceRow extends DataClass
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'storyId': serializer.toJson<int>(storyId),
+      'storyId': serializer.toJson<StoryId>(storyId),
       'linkId': serializer.toJson<int>(linkId),
     };
   }
 
-  LinkReferenceRow copyWith({int? storyId, int? linkId}) => LinkReferenceRow(
-    storyId: storyId ?? this.storyId,
-    linkId: linkId ?? this.linkId,
-  );
+  LinkReferenceRow copyWith({StoryId? storyId, int? linkId}) =>
+      LinkReferenceRow(
+        storyId: storyId ?? this.storyId,
+        linkId: linkId ?? this.linkId,
+      );
   LinkReferenceRow copyWithCompanion(LinkReferencesCompanion data) {
     return LinkReferenceRow(
       storyId: data.storyId.present ? data.storyId.value : this.storyId,
@@ -3180,7 +3323,7 @@ class LinkReferenceRow extends DataClass
 }
 
 class LinkReferencesCompanion extends UpdateCompanion<LinkReferenceRow> {
-  final Value<int> storyId;
+  final Value<StoryId> storyId;
   final Value<int> linkId;
   final Value<int> rowid;
   const LinkReferencesCompanion({
@@ -3189,13 +3332,13 @@ class LinkReferencesCompanion extends UpdateCompanion<LinkReferenceRow> {
     this.rowid = const Value.absent(),
   });
   LinkReferencesCompanion.insert({
-    required int storyId,
+    required StoryId storyId,
     required int linkId,
     this.rowid = const Value.absent(),
   }) : storyId = Value(storyId),
        linkId = Value(linkId);
   static Insertable<LinkReferenceRow> custom({
-    Expression<int>? storyId,
+    Expression<String>? storyId,
     Expression<int>? linkId,
     Expression<int>? rowid,
   }) {
@@ -3207,7 +3350,7 @@ class LinkReferencesCompanion extends UpdateCompanion<LinkReferenceRow> {
   }
 
   LinkReferencesCompanion copyWith({
-    Value<int>? storyId,
+    Value<StoryId>? storyId,
     Value<int>? linkId,
     Value<int>? rowid,
   }) {
@@ -3222,7 +3365,9 @@ class LinkReferencesCompanion extends UpdateCompanion<LinkReferenceRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+      map['story_id'] = Variable<String>(
+        $LinkReferencesTable.$converterstoryId.toSql(storyId.value),
+      );
     }
     if (linkId.present) {
       map['link_id'] = Variable<int>(linkId.value);
@@ -3250,20 +3395,18 @@ class $ThreadStatesTable extends ThreadStates
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
   $ThreadStatesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES stories (id) ON DELETE CASCADE',
-    ),
-  );
+  late final GeneratedColumnWithTypeConverter<StoryId, String> storyId =
+      GeneratedColumn<String>(
+        'story_id',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES stories (id) ON DELETE CASCADE',
+        ),
+      ).withConverter<StoryId>($ThreadStatesTable.$converterstoryId);
   static const VerificationMeta _lastOpenedAtMeta = const VerificationMeta(
     'lastOpenedAt',
   );
@@ -3317,12 +3460,6 @@ class $ThreadStatesTable extends ThreadStates
   }) {
     final context = VerificationContext();
     final data = instance.toColumns(true);
-    if (data.containsKey('story_id')) {
-      context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
-      );
-    }
     if (data.containsKey('last_opened_at')) {
       context.handle(
         _lastOpenedAtMeta,
@@ -3361,10 +3498,12 @@ class $ThreadStatesTable extends ThreadStates
   ThreadStateRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return ThreadStateRow(
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
-      )!,
+      storyId: $ThreadStatesTable.$converterstoryId.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}story_id'],
+        )!,
+      ),
       lastOpenedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_opened_at'],
@@ -3384,10 +3523,13 @@ class $ThreadStatesTable extends ThreadStates
   $ThreadStatesTable createAlias(String alias) {
     return $ThreadStatesTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<StoryId, String> $converterstoryId =
+      const StoryIdConverter();
 }
 
 class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
-  final int storyId;
+  final StoryId storyId;
   final DateTime lastOpenedAt;
   final DateTime? seenUpToCommentTime;
   final String collapsedIds;
@@ -3400,7 +3542,11 @@ class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
-    map['story_id'] = Variable<int>(storyId);
+    {
+      map['story_id'] = Variable<String>(
+        $ThreadStatesTable.$converterstoryId.toSql(storyId),
+      );
+    }
     map['last_opened_at'] = Variable<DateTime>(lastOpenedAt);
     if (!nullToAbsent || seenUpToCommentTime != null) {
       map['seen_up_to_comment_time'] = Variable<DateTime>(seenUpToCommentTime);
@@ -3426,7 +3572,7 @@ class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ThreadStateRow(
-      storyId: serializer.fromJson<int>(json['storyId']),
+      storyId: serializer.fromJson<StoryId>(json['storyId']),
       lastOpenedAt: serializer.fromJson<DateTime>(json['lastOpenedAt']),
       seenUpToCommentTime: serializer.fromJson<DateTime?>(
         json['seenUpToCommentTime'],
@@ -3438,7 +3584,7 @@ class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
-      'storyId': serializer.toJson<int>(storyId),
+      'storyId': serializer.toJson<StoryId>(storyId),
       'lastOpenedAt': serializer.toJson<DateTime>(lastOpenedAt),
       'seenUpToCommentTime': serializer.toJson<DateTime?>(seenUpToCommentTime),
       'collapsedIds': serializer.toJson<String>(collapsedIds),
@@ -3446,7 +3592,7 @@ class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
   }
 
   ThreadStateRow copyWith({
-    int? storyId,
+    StoryId? storyId,
     DateTime? lastOpenedAt,
     Value<DateTime?> seenUpToCommentTime = const Value.absent(),
     String? collapsedIds,
@@ -3498,27 +3644,32 @@ class ThreadStateRow extends DataClass implements Insertable<ThreadStateRow> {
 }
 
 class ThreadStatesCompanion extends UpdateCompanion<ThreadStateRow> {
-  final Value<int> storyId;
+  final Value<StoryId> storyId;
   final Value<DateTime> lastOpenedAt;
   final Value<DateTime?> seenUpToCommentTime;
   final Value<String> collapsedIds;
+  final Value<int> rowid;
   const ThreadStatesCompanion({
     this.storyId = const Value.absent(),
     this.lastOpenedAt = const Value.absent(),
     this.seenUpToCommentTime = const Value.absent(),
     this.collapsedIds = const Value.absent(),
+    this.rowid = const Value.absent(),
   });
   ThreadStatesCompanion.insert({
-    this.storyId = const Value.absent(),
+    required StoryId storyId,
     required DateTime lastOpenedAt,
     this.seenUpToCommentTime = const Value.absent(),
     this.collapsedIds = const Value.absent(),
-  }) : lastOpenedAt = Value(lastOpenedAt);
+    this.rowid = const Value.absent(),
+  }) : storyId = Value(storyId),
+       lastOpenedAt = Value(lastOpenedAt);
   static Insertable<ThreadStateRow> custom({
-    Expression<int>? storyId,
+    Expression<String>? storyId,
     Expression<DateTime>? lastOpenedAt,
     Expression<DateTime>? seenUpToCommentTime,
     Expression<String>? collapsedIds,
+    Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (storyId != null) 'story_id': storyId,
@@ -3526,20 +3677,23 @@ class ThreadStatesCompanion extends UpdateCompanion<ThreadStateRow> {
       if (seenUpToCommentTime != null)
         'seen_up_to_comment_time': seenUpToCommentTime,
       if (collapsedIds != null) 'collapsed_ids': collapsedIds,
+      if (rowid != null) 'rowid': rowid,
     });
   }
 
   ThreadStatesCompanion copyWith({
-    Value<int>? storyId,
+    Value<StoryId>? storyId,
     Value<DateTime>? lastOpenedAt,
     Value<DateTime?>? seenUpToCommentTime,
     Value<String>? collapsedIds,
+    Value<int>? rowid,
   }) {
     return ThreadStatesCompanion(
       storyId: storyId ?? this.storyId,
       lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
       seenUpToCommentTime: seenUpToCommentTime ?? this.seenUpToCommentTime,
       collapsedIds: collapsedIds ?? this.collapsedIds,
+      rowid: rowid ?? this.rowid,
     );
   }
 
@@ -3547,7 +3701,9 @@ class ThreadStatesCompanion extends UpdateCompanion<ThreadStateRow> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+      map['story_id'] = Variable<String>(
+        $ThreadStatesTable.$converterstoryId.toSql(storyId.value),
+      );
     }
     if (lastOpenedAt.present) {
       map['last_opened_at'] = Variable<DateTime>(lastOpenedAt.value);
@@ -3560,6 +3716,9 @@ class ThreadStatesCompanion extends UpdateCompanion<ThreadStateRow> {
     if (collapsedIds.present) {
       map['collapsed_ids'] = Variable<String>(collapsedIds.value);
     }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
     return map;
   }
 
@@ -3569,7 +3728,8 @@ class ThreadStatesCompanion extends UpdateCompanion<ThreadStateRow> {
           ..write('storyId: $storyId, ')
           ..write('lastOpenedAt: $lastOpenedAt, ')
           ..write('seenUpToCommentTime: $seenUpToCommentTime, ')
-          ..write('collapsedIds: $collapsedIds')
+          ..write('collapsedIds: $collapsedIds, ')
+          ..write('rowid: $rowid')
           ..write(')'))
         .toString();
   }
@@ -4494,15 +4654,13 @@ class $SyncItemsTable extends SyncItems
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<SyncItemKind>($SyncItemsTable.$converterkind);
-  static const VerificationMeta _storyIdMeta = const VerificationMeta(
-    'storyId',
-  );
+  static const VerificationMeta _targetMeta = const VerificationMeta('target');
   @override
-  late final GeneratedColumn<int> storyId = GeneratedColumn<int>(
-    'story_id',
+  late final GeneratedColumn<String> target = GeneratedColumn<String>(
+    'target',
     aliasedName,
     false,
-    type: DriftSqlType.int,
+    type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
   @override
@@ -4553,7 +4711,7 @@ class $SyncItemsTable extends SyncItems
   List<GeneratedColumn> get $columns => [
     runId,
     kind,
-    storyId,
+    target,
     status,
     error,
     bytes,
@@ -4579,13 +4737,13 @@ class $SyncItemsTable extends SyncItems
     } else if (isInserting) {
       context.missing(_runIdMeta);
     }
-    if (data.containsKey('story_id')) {
+    if (data.containsKey('target')) {
       context.handle(
-        _storyIdMeta,
-        storyId.isAcceptableOrUnknown(data['story_id']!, _storyIdMeta),
+        _targetMeta,
+        target.isAcceptableOrUnknown(data['target']!, _targetMeta),
       );
     } else if (isInserting) {
-      context.missing(_storyIdMeta);
+      context.missing(_targetMeta);
     }
     if (data.containsKey('error')) {
       context.handle(
@@ -4609,7 +4767,7 @@ class $SyncItemsTable extends SyncItems
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {runId, kind, storyId};
+  Set<GeneratedColumn> get $primaryKey => {runId, kind, target};
   @override
   SyncItemRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -4624,9 +4782,9 @@ class $SyncItemsTable extends SyncItems
           data['${effectivePrefix}kind'],
         )!,
       ),
-      storyId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}story_id'],
+      target: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}target'],
       )!,
       status: $SyncItemsTable.$converterstatus.fromSql(
         attachedDatabase.typeMapping.read(
@@ -4663,7 +4821,9 @@ class $SyncItemsTable extends SyncItems
 class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
   final int runId;
   final SyncItemKind kind;
-  final int storyId;
+
+  /// A [SyncTarget] of [kind], as stored.
+  final String target;
   final SyncItemStatus status;
   final String? error;
   final int bytes;
@@ -4673,7 +4833,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
   const SyncItemRow({
     required this.runId,
     required this.kind,
-    required this.storyId,
+    required this.target,
     required this.status,
     this.error,
     required this.bytes,
@@ -4688,7 +4848,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
         $SyncItemsTable.$converterkind.toSql(kind),
       );
     }
-    map['story_id'] = Variable<int>(storyId);
+    map['target'] = Variable<String>(target);
     {
       map['status'] = Variable<String>(
         $SyncItemsTable.$converterstatus.toSql(status),
@@ -4706,7 +4866,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
     return SyncItemsCompanion(
       runId: Value(runId),
       kind: Value(kind),
-      storyId: Value(storyId),
+      target: Value(target),
       status: Value(status),
       error: error == null && nullToAbsent
           ? const Value.absent()
@@ -4726,7 +4886,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
       kind: $SyncItemsTable.$converterkind.fromJson(
         serializer.fromJson<String>(json['kind']),
       ),
-      storyId: serializer.fromJson<int>(json['storyId']),
+      target: serializer.fromJson<String>(json['target']),
       status: $SyncItemsTable.$converterstatus.fromJson(
         serializer.fromJson<String>(json['status']),
       ),
@@ -4743,7 +4903,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
       'kind': serializer.toJson<String>(
         $SyncItemsTable.$converterkind.toJson(kind),
       ),
-      'storyId': serializer.toJson<int>(storyId),
+      'target': serializer.toJson<String>(target),
       'status': serializer.toJson<String>(
         $SyncItemsTable.$converterstatus.toJson(status),
       ),
@@ -4756,7 +4916,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
   SyncItemRow copyWith({
     int? runId,
     SyncItemKind? kind,
-    int? storyId,
+    String? target,
     SyncItemStatus? status,
     Value<String?> error = const Value.absent(),
     int? bytes,
@@ -4764,7 +4924,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
   }) => SyncItemRow(
     runId: runId ?? this.runId,
     kind: kind ?? this.kind,
-    storyId: storyId ?? this.storyId,
+    target: target ?? this.target,
     status: status ?? this.status,
     error: error.present ? error.value : this.error,
     bytes: bytes ?? this.bytes,
@@ -4774,7 +4934,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
     return SyncItemRow(
       runId: data.runId.present ? data.runId.value : this.runId,
       kind: data.kind.present ? data.kind.value : this.kind,
-      storyId: data.storyId.present ? data.storyId.value : this.storyId,
+      target: data.target.present ? data.target.value : this.target,
       status: data.status.present ? data.status.value : this.status,
       error: data.error.present ? data.error.value : this.error,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
@@ -4787,7 +4947,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
     return (StringBuffer('SyncItemRow(')
           ..write('runId: $runId, ')
           ..write('kind: $kind, ')
-          ..write('storyId: $storyId, ')
+          ..write('target: $target, ')
           ..write('status: $status, ')
           ..write('error: $error, ')
           ..write('bytes: $bytes, ')
@@ -4798,14 +4958,14 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
 
   @override
   int get hashCode =>
-      Object.hash(runId, kind, storyId, status, error, bytes, asThread);
+      Object.hash(runId, kind, target, status, error, bytes, asThread);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is SyncItemRow &&
           other.runId == this.runId &&
           other.kind == this.kind &&
-          other.storyId == this.storyId &&
+          other.target == this.target &&
           other.status == this.status &&
           other.error == this.error &&
           other.bytes == this.bytes &&
@@ -4815,7 +4975,7 @@ class SyncItemRow extends DataClass implements Insertable<SyncItemRow> {
 class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
   final Value<int> runId;
   final Value<SyncItemKind> kind;
-  final Value<int> storyId;
+  final Value<String> target;
   final Value<SyncItemStatus> status;
   final Value<String?> error;
   final Value<int> bytes;
@@ -4824,7 +4984,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
   const SyncItemsCompanion({
     this.runId = const Value.absent(),
     this.kind = const Value.absent(),
-    this.storyId = const Value.absent(),
+    this.target = const Value.absent(),
     this.status = const Value.absent(),
     this.error = const Value.absent(),
     this.bytes = const Value.absent(),
@@ -4834,7 +4994,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
   SyncItemsCompanion.insert({
     required int runId,
     required SyncItemKind kind,
-    required int storyId,
+    required String target,
     this.status = const Value.absent(),
     this.error = const Value.absent(),
     this.bytes = const Value.absent(),
@@ -4842,11 +5002,11 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
     this.rowid = const Value.absent(),
   }) : runId = Value(runId),
        kind = Value(kind),
-       storyId = Value(storyId);
+       target = Value(target);
   static Insertable<SyncItemRow> custom({
     Expression<int>? runId,
     Expression<String>? kind,
-    Expression<int>? storyId,
+    Expression<String>? target,
     Expression<String>? status,
     Expression<String>? error,
     Expression<int>? bytes,
@@ -4856,7 +5016,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
     return RawValuesInsertable({
       if (runId != null) 'run_id': runId,
       if (kind != null) 'kind': kind,
-      if (storyId != null) 'story_id': storyId,
+      if (target != null) 'target': target,
       if (status != null) 'status': status,
       if (error != null) 'error': error,
       if (bytes != null) 'bytes': bytes,
@@ -4868,7 +5028,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
   SyncItemsCompanion copyWith({
     Value<int>? runId,
     Value<SyncItemKind>? kind,
-    Value<int>? storyId,
+    Value<String>? target,
     Value<SyncItemStatus>? status,
     Value<String?>? error,
     Value<int>? bytes,
@@ -4878,7 +5038,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
     return SyncItemsCompanion(
       runId: runId ?? this.runId,
       kind: kind ?? this.kind,
-      storyId: storyId ?? this.storyId,
+      target: target ?? this.target,
       status: status ?? this.status,
       error: error ?? this.error,
       bytes: bytes ?? this.bytes,
@@ -4898,8 +5058,8 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
         $SyncItemsTable.$converterkind.toSql(kind.value),
       );
     }
-    if (storyId.present) {
-      map['story_id'] = Variable<int>(storyId.value);
+    if (target.present) {
+      map['target'] = Variable<String>(target.value);
     }
     if (status.present) {
       map['status'] = Variable<String>(
@@ -4926,7 +5086,7 @@ class SyncItemsCompanion extends UpdateCompanion<SyncItemRow> {
     return (StringBuffer('SyncItemsCompanion(')
           ..write('runId: $runId, ')
           ..write('kind: $kind, ')
-          ..write('storyId: $storyId, ')
+          ..write('target: $target, ')
           ..write('status: $status, ')
           ..write('error: $error, ')
           ..write('bytes: $bytes, ')
@@ -5230,7 +5390,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
 }
 
 typedef $$StoriesTableCreateCompanionBuilder = StoriesCompanion Function({
-  Value<int> id,
+  Value<int> searchKey,
+  required StoryId id,
   required String title,
   Value<String?> url,
   Value<String?> domain,
@@ -5243,13 +5404,15 @@ typedef $$StoriesTableCreateCompanionBuilder = StoriesCompanion Function({
   required DateTime firstSeen,
   required DateTime lastSeen,
   Value<DateTime?> commentsFetchedAt,
+  Value<int?> commentsFetchedCount,
   Value<bool> read,
   Value<bool> saved,
   Value<DateTime?> savedAt,
   Value<bool> hidden,
 });
 typedef $$StoriesTableUpdateCompanionBuilder = StoriesCompanion Function({
-  Value<int> id,
+  Value<int> searchKey,
+  Value<StoryId> id,
   Value<String> title,
   Value<String?> url,
   Value<String?> domain,
@@ -5262,6 +5425,7 @@ typedef $$StoriesTableUpdateCompanionBuilder = StoriesCompanion Function({
   Value<DateTime> firstSeen,
   Value<DateTime> lastSeen,
   Value<DateTime?> commentsFetchedAt,
+  Value<int?> commentsFetchedCount,
   Value<bool> read,
   Value<bool> saved,
   Value<DateTime?> savedAt,
@@ -5282,7 +5446,7 @@ final class $$StoriesTableReferences
     final manager = $$CommentsTableTableManager(
       $_db,
       $_db.comments,
-    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<int>('id')!));
+    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_commentsRefsTable($_db));
     return ProcessedTableManager(
@@ -5300,7 +5464,7 @@ final class $$StoriesTableReferences
     final manager = $$PageCopiesTableTableManager(
       $_db,
       $_db.pageCopies,
-    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<int>('id')!));
+    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_pageCopiesRefsTable($_db));
     return ProcessedTableManager(
@@ -5318,7 +5482,7 @@ final class $$StoriesTableReferences
     final manager = $$LinkReferencesTableTableManager(
       $_db,
       $_db.linkReferences,
-    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<int>('id')!));
+    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_linkReferencesRefsTable($_db));
     return ProcessedTableManager(
@@ -5336,7 +5500,7 @@ final class $$StoriesTableReferences
     final manager = $$ThreadStatesTableTableManager(
       $_db,
       $_db.threadStates,
-    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<int>('id')!));
+    ).filter((f) => f.storyId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_threadStatesRefsTable($_db));
     return ProcessedTableManager(
@@ -5354,10 +5518,16 @@ class $$StoriesTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
+  ColumnFilters<int> get searchKey => $composableBuilder(
+    column: $table.searchKey,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnWithTypeConverterFilters<StoryId, StoryId, String> get id =>
+      $composableBuilder(
+        column: $table.id,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
 
   ColumnFilters<String> get title => $composableBuilder(
     column: $table.title,
@@ -5416,6 +5586,11 @@ class $$StoriesTableFilterComposer
 
   ColumnFilters<DateTime> get commentsFetchedAt => $composableBuilder(
     column: $table.commentsFetchedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get commentsFetchedCount => $composableBuilder(
+    column: $table.commentsFetchedCount,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5549,7 +5724,12 @@ class $$StoriesTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnOrderings<int> get id => $composableBuilder(
+  ColumnOrderings<int> get searchKey => $composableBuilder(
+    column: $table.searchKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnOrderings(column),
   );
@@ -5614,6 +5794,11 @@ class $$StoriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get commentsFetchedCount => $composableBuilder(
+    column: $table.commentsFetchedCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get read => $composableBuilder(
     column: $table.read,
     builder: (column) => ColumnOrderings(column),
@@ -5644,7 +5829,10 @@ class $$StoriesTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  GeneratedColumn<int> get id =>
+  GeneratedColumn<int> get searchKey =>
+      $composableBuilder(column: $table.searchKey, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<StoryId, String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
   GeneratedColumn<String> get title =>
@@ -5684,6 +5872,11 @@ class $$StoriesTableAnnotationComposer
 
   GeneratedColumn<DateTime> get commentsFetchedAt => $composableBuilder(
     column: $table.commentsFetchedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get commentsFetchedCount => $composableBuilder(
+    column: $table.commentsFetchedCount,
     builder: (column) => column,
   );
 
@@ -5833,7 +6026,8 @@ class $$StoriesTableTableManager
               $$StoriesTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
+                Value<int> searchKey = const Value.absent(),
+                Value<StoryId> id = const Value.absent(),
                 Value<String> title = const Value.absent(),
                 Value<String?> url = const Value.absent(),
                 Value<String?> domain = const Value.absent(),
@@ -5846,11 +6040,13 @@ class $$StoriesTableTableManager
                 Value<DateTime> firstSeen = const Value.absent(),
                 Value<DateTime> lastSeen = const Value.absent(),
                 Value<DateTime?> commentsFetchedAt = const Value.absent(),
+                Value<int?> commentsFetchedCount = const Value.absent(),
                 Value<bool> read = const Value.absent(),
                 Value<bool> saved = const Value.absent(),
                 Value<DateTime?> savedAt = const Value.absent(),
                 Value<bool> hidden = const Value.absent(),
               }) => StoriesCompanion(
+                searchKey: searchKey,
                 id: id,
                 title: title,
                 url: url,
@@ -5864,6 +6060,7 @@ class $$StoriesTableTableManager
                 firstSeen: firstSeen,
                 lastSeen: lastSeen,
                 commentsFetchedAt: commentsFetchedAt,
+                commentsFetchedCount: commentsFetchedCount,
                 read: read,
                 saved: saved,
                 savedAt: savedAt,
@@ -5871,7 +6068,8 @@ class $$StoriesTableTableManager
               ),
           createCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
+                Value<int> searchKey = const Value.absent(),
+                required StoryId id,
                 required String title,
                 Value<String?> url = const Value.absent(),
                 Value<String?> domain = const Value.absent(),
@@ -5884,11 +6082,13 @@ class $$StoriesTableTableManager
                 required DateTime firstSeen,
                 required DateTime lastSeen,
                 Value<DateTime?> commentsFetchedAt = const Value.absent(),
+                Value<int?> commentsFetchedCount = const Value.absent(),
                 Value<bool> read = const Value.absent(),
                 Value<bool> saved = const Value.absent(),
                 Value<DateTime?> savedAt = const Value.absent(),
                 Value<bool> hidden = const Value.absent(),
               }) => StoriesCompanion.insert(
+                searchKey: searchKey,
                 id: id,
                 title: title,
                 url: url,
@@ -5902,6 +6102,7 @@ class $$StoriesTableTableManager
                 firstSeen: firstSeen,
                 lastSeen: lastSeen,
                 commentsFetchedAt: commentsFetchedAt,
+                commentsFetchedCount: commentsFetchedCount,
                 read: read,
                 saved: saved,
                 savedAt: savedAt,
@@ -6045,9 +6246,9 @@ typedef $$StoriesTableProcessedTableManager =
       })
     >;
 typedef $$CommentsTableCreateCompanionBuilder = CommentsCompanion Function({
-  Value<int> id,
-  required int storyId,
-  Value<int?> parentId,
+  required CommentId id,
+  required StoryId storyId,
+  Value<CommentId?> parentId,
   Value<String?> author,
   Value<String?> html,
   Value<DateTime?> time,
@@ -6055,11 +6256,12 @@ typedef $$CommentsTableCreateCompanionBuilder = CommentsCompanion Function({
   required int depth,
   Value<bool> dead,
   Value<bool> deleted,
+  Value<int> rowid,
 });
 typedef $$CommentsTableUpdateCompanionBuilder = CommentsCompanion Function({
-  Value<int> id,
-  Value<int> storyId,
-  Value<int?> parentId,
+  Value<CommentId> id,
+  Value<StoryId> storyId,
+  Value<CommentId?> parentId,
   Value<String?> author,
   Value<String?> html,
   Value<DateTime?> time,
@@ -6067,6 +6269,7 @@ typedef $$CommentsTableUpdateCompanionBuilder = CommentsCompanion Function({
   Value<int> depth,
   Value<bool> dead,
   Value<bool> deleted,
+  Value<int> rowid,
 });
 
 final class $$CommentsTableReferences
@@ -6077,7 +6280,7 @@ final class $$CommentsTableReferences
       db.stories.createAlias('comments__story_id__stories__id');
 
   $$StoriesTableProcessedTableManager get storyId {
-    final $_column = $_itemColumn<int>('story_id')!;
+    final $_column = $_itemColumn<String>('story_id')!;
 
     final manager = $$StoriesTableTableManager(
       $_db,
@@ -6100,15 +6303,17 @@ class $$CommentsTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
+  ColumnWithTypeConverterFilters<CommentId, CommentId, String> get id =>
+      $composableBuilder(
+        column: $table.id,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
 
-  ColumnFilters<int> get parentId => $composableBuilder(
-    column: $table.parentId,
-    builder: (column) => ColumnFilters(column),
-  );
+  ColumnWithTypeConverterFilters<CommentId?, CommentId, String> get parentId =>
+      $composableBuilder(
+        column: $table.parentId,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
 
   ColumnFilters<String> get author => $composableBuilder(
     column: $table.author,
@@ -6178,12 +6383,12 @@ class $$CommentsTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  ColumnOrderings<int> get id => $composableBuilder(
+  ColumnOrderings<String> get id => $composableBuilder(
     column: $table.id,
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get parentId => $composableBuilder(
+  ColumnOrderings<String> get parentId => $composableBuilder(
     column: $table.parentId,
     builder: (column) => ColumnOrderings(column),
   );
@@ -6256,10 +6461,10 @@ class $$CommentsTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
-  GeneratedColumn<int> get id =>
+  GeneratedColumnWithTypeConverter<CommentId, String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<int> get parentId =>
+  GeneratedColumnWithTypeConverter<CommentId?, String> get parentId =>
       $composableBuilder(column: $table.parentId, builder: (column) => column);
 
   GeneratedColumn<String> get author =>
@@ -6335,9 +6540,9 @@ class $$CommentsTableTableManager
               $$CommentsTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
-                Value<int> storyId = const Value.absent(),
-                Value<int?> parentId = const Value.absent(),
+                Value<CommentId> id = const Value.absent(),
+                Value<StoryId> storyId = const Value.absent(),
+                Value<CommentId?> parentId = const Value.absent(),
                 Value<String?> author = const Value.absent(),
                 Value<String?> html = const Value.absent(),
                 Value<DateTime?> time = const Value.absent(),
@@ -6345,6 +6550,7 @@ class $$CommentsTableTableManager
                 Value<int> depth = const Value.absent(),
                 Value<bool> dead = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => CommentsCompanion(
                 id: id,
                 storyId: storyId,
@@ -6356,12 +6562,13 @@ class $$CommentsTableTableManager
                 depth: depth,
                 dead: dead,
                 deleted: deleted,
+                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                Value<int> id = const Value.absent(),
-                required int storyId,
-                Value<int?> parentId = const Value.absent(),
+                required CommentId id,
+                required StoryId storyId,
+                Value<CommentId?> parentId = const Value.absent(),
                 Value<String?> author = const Value.absent(),
                 Value<String?> html = const Value.absent(),
                 Value<DateTime?> time = const Value.absent(),
@@ -6369,6 +6576,7 @@ class $$CommentsTableTableManager
                 required int depth,
                 Value<bool> dead = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => CommentsCompanion.insert(
                 id: id,
                 storyId: storyId,
@@ -6380,6 +6588,7 @@ class $$CommentsTableTableManager
                 depth: depth,
                 dead: dead,
                 deleted: deleted,
+                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -6450,7 +6659,7 @@ typedef $$FeedSnapshotsTableCreateCompanionBuilder =
     FeedSnapshotsCompanion Function({
       required int fetchId,
       required FeedKind feedKind,
-      required int storyId,
+      required StoryId storyId,
       required int rank,
       required DateTime fetchedAt,
       Value<bool> published,
@@ -6460,7 +6669,7 @@ typedef $$FeedSnapshotsTableUpdateCompanionBuilder =
     FeedSnapshotsCompanion Function({
       Value<int> fetchId,
       Value<FeedKind> feedKind,
-      Value<int> storyId,
+      Value<StoryId> storyId,
       Value<int> rank,
       Value<DateTime> fetchedAt,
       Value<bool> published,
@@ -6487,10 +6696,11 @@ class $$FeedSnapshotsTableFilterComposer
         builder: (column) => ColumnWithTypeConverterFilters(column),
       );
 
-  ColumnFilters<int> get storyId => $composableBuilder(
-    column: $table.storyId,
-    builder: (column) => ColumnFilters(column),
-  );
+  ColumnWithTypeConverterFilters<StoryId, StoryId, String> get storyId =>
+      $composableBuilder(
+        column: $table.storyId,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
 
   ColumnFilters<int> get rank => $composableBuilder(
     column: $table.rank,
@@ -6527,7 +6737,7 @@ class $$FeedSnapshotsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get storyId => $composableBuilder(
+  ColumnOrderings<String> get storyId => $composableBuilder(
     column: $table.storyId,
     builder: (column) => ColumnOrderings(column),
   );
@@ -6563,7 +6773,7 @@ class $$FeedSnapshotsTableAnnotationComposer
   GeneratedColumnWithTypeConverter<FeedKind, String> get feedKind =>
       $composableBuilder(column: $table.feedKind, builder: (column) => column);
 
-  GeneratedColumn<int> get storyId =>
+  GeneratedColumnWithTypeConverter<StoryId, String> get storyId =>
       $composableBuilder(column: $table.storyId, builder: (column) => column);
 
   GeneratedColumn<int> get rank =>
@@ -6609,7 +6819,7 @@ class $$FeedSnapshotsTableTableManager
               ({
                 Value<int> fetchId = const Value.absent(),
                 Value<FeedKind> feedKind = const Value.absent(),
-                Value<int> storyId = const Value.absent(),
+                Value<StoryId> storyId = const Value.absent(),
                 Value<int> rank = const Value.absent(),
                 Value<DateTime> fetchedAt = const Value.absent(),
                 Value<bool> published = const Value.absent(),
@@ -6627,7 +6837,7 @@ class $$FeedSnapshotsTableTableManager
               ({
                 required int fetchId,
                 required FeedKind feedKind,
-                required int storyId,
+                required StoryId storyId,
                 required int rank,
                 required DateTime fetchedAt,
                 Value<bool> published = const Value.absent(),
@@ -6676,7 +6886,7 @@ typedef $$FeedSnapshotsTableProcessedTableManager =
       PrefetchHooks Function()
     >;
 typedef $$PageCopiesTableCreateCompanionBuilder = PageCopiesCompanion Function({
-  Value<int> storyId,
+  required StoryId storyId,
   required PageKind kind,
   Value<String?> relativePath,
   Value<int> bytes,
@@ -6684,9 +6894,10 @@ typedef $$PageCopiesTableCreateCompanionBuilder = PageCopiesCompanion Function({
   required PageStatus status,
   Value<String?> error,
   Value<DateTime?> lastOpenedAt,
+  Value<int> rowid,
 });
 typedef $$PageCopiesTableUpdateCompanionBuilder = PageCopiesCompanion Function({
-  Value<int> storyId,
+  Value<StoryId> storyId,
   Value<PageKind> kind,
   Value<String?> relativePath,
   Value<int> bytes,
@@ -6694,6 +6905,7 @@ typedef $$PageCopiesTableUpdateCompanionBuilder = PageCopiesCompanion Function({
   Value<PageStatus> status,
   Value<String?> error,
   Value<DateTime?> lastOpenedAt,
+  Value<int> rowid,
 });
 
 final class $$PageCopiesTableReferences
@@ -6704,7 +6916,7 @@ final class $$PageCopiesTableReferences
       db.stories.createAlias('page_copies__story_id__stories__id');
 
   $$StoriesTableProcessedTableManager get storyId {
-    final $_column = $_itemColumn<int>('story_id')!;
+    final $_column = $_itemColumn<String>('story_id')!;
 
     final manager = $$StoriesTableTableManager(
       $_db,
@@ -6944,7 +7156,7 @@ class $$PageCopiesTableTableManager
               $$PageCopiesTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
-                Value<int> storyId = const Value.absent(),
+                Value<StoryId> storyId = const Value.absent(),
                 Value<PageKind> kind = const Value.absent(),
                 Value<String?> relativePath = const Value.absent(),
                 Value<int> bytes = const Value.absent(),
@@ -6952,6 +7164,7 @@ class $$PageCopiesTableTableManager
                 Value<PageStatus> status = const Value.absent(),
                 Value<String?> error = const Value.absent(),
                 Value<DateTime?> lastOpenedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => PageCopiesCompanion(
                 storyId: storyId,
                 kind: kind,
@@ -6961,10 +7174,11 @@ class $$PageCopiesTableTableManager
                 status: status,
                 error: error,
                 lastOpenedAt: lastOpenedAt,
+                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                Value<int> storyId = const Value.absent(),
+                required StoryId storyId,
                 required PageKind kind,
                 Value<String?> relativePath = const Value.absent(),
                 Value<int> bytes = const Value.absent(),
@@ -6972,6 +7186,7 @@ class $$PageCopiesTableTableManager
                 required PageStatus status,
                 Value<String?> error = const Value.absent(),
                 Value<DateTime?> lastOpenedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => PageCopiesCompanion.insert(
                 storyId: storyId,
                 kind: kind,
@@ -6981,6 +7196,7 @@ class $$PageCopiesTableTableManager
                 status: status,
                 error: error,
                 lastOpenedAt: lastOpenedAt,
+                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -7428,13 +7644,13 @@ typedef $$LinkCopiesTableProcessedTableManager =
     >;
 typedef $$LinkReferencesTableCreateCompanionBuilder =
     LinkReferencesCompanion Function({
-      required int storyId,
+      required StoryId storyId,
       required int linkId,
       Value<int> rowid,
     });
 typedef $$LinkReferencesTableUpdateCompanionBuilder =
     LinkReferencesCompanion Function({
-      Value<int> storyId,
+      Value<StoryId> storyId,
       Value<int> linkId,
       Value<int> rowid,
     });
@@ -7452,7 +7668,7 @@ final class $$LinkReferencesTableReferences
       db.stories.createAlias('link_references__story_id__stories__id');
 
   $$StoriesTableProcessedTableManager get storyId {
-    final $_column = $_itemColumn<int>('story_id')!;
+    final $_column = $_itemColumn<String>('story_id')!;
 
     final manager = $$StoriesTableTableManager(
       $_db,
@@ -7681,7 +7897,7 @@ class $$LinkReferencesTableTableManager
               $$LinkReferencesTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
-                Value<int> storyId = const Value.absent(),
+                Value<StoryId> storyId = const Value.absent(),
                 Value<int> linkId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LinkReferencesCompanion(
@@ -7691,7 +7907,7 @@ class $$LinkReferencesTableTableManager
               ),
           createCompanionCallback:
               ({
-                required int storyId,
+                required StoryId storyId,
                 required int linkId,
                 Value<int> rowid = const Value.absent(),
               }) => LinkReferencesCompanion.insert(
@@ -7777,17 +7993,19 @@ typedef $$LinkReferencesTableProcessedTableManager =
     >;
 typedef $$ThreadStatesTableCreateCompanionBuilder =
     ThreadStatesCompanion Function({
-      Value<int> storyId,
+      required StoryId storyId,
       required DateTime lastOpenedAt,
       Value<DateTime?> seenUpToCommentTime,
       Value<String> collapsedIds,
+      Value<int> rowid,
     });
 typedef $$ThreadStatesTableUpdateCompanionBuilder =
     ThreadStatesCompanion Function({
-      Value<int> storyId,
+      Value<StoryId> storyId,
       Value<DateTime> lastOpenedAt,
       Value<DateTime?> seenUpToCommentTime,
       Value<String> collapsedIds,
+      Value<int> rowid,
     });
 
 final class $$ThreadStatesTableReferences
@@ -7798,7 +8016,7 @@ final class $$ThreadStatesTableReferences
       db.stories.createAlias('thread_states__story_id__stories__id');
 
   $$StoriesTableProcessedTableManager get storyId {
-    final $_column = $_itemColumn<int>('story_id')!;
+    final $_column = $_itemColumn<String>('story_id')!;
 
     final manager = $$StoriesTableTableManager(
       $_db,
@@ -7984,27 +8202,31 @@ class $$ThreadStatesTableTableManager
               $$ThreadStatesTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
-                Value<int> storyId = const Value.absent(),
+                Value<StoryId> storyId = const Value.absent(),
                 Value<DateTime> lastOpenedAt = const Value.absent(),
                 Value<DateTime?> seenUpToCommentTime = const Value.absent(),
                 Value<String> collapsedIds = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => ThreadStatesCompanion(
                 storyId: storyId,
                 lastOpenedAt: lastOpenedAt,
                 seenUpToCommentTime: seenUpToCommentTime,
                 collapsedIds: collapsedIds,
+                rowid: rowid,
               ),
           createCompanionCallback:
               ({
-                Value<int> storyId = const Value.absent(),
+                required StoryId storyId,
                 required DateTime lastOpenedAt,
                 Value<DateTime?> seenUpToCommentTime = const Value.absent(),
                 Value<String> collapsedIds = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
               }) => ThreadStatesCompanion.insert(
                 storyId: storyId,
                 lastOpenedAt: lastOpenedAt,
                 seenUpToCommentTime: seenUpToCommentTime,
                 collapsedIds: collapsedIds,
+                rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -8483,7 +8705,7 @@ typedef $$SyncRunsTableProcessedTableManager =
 typedef $$SyncItemsTableCreateCompanionBuilder = SyncItemsCompanion Function({
   required int runId,
   required SyncItemKind kind,
-  required int storyId,
+  required String target,
   Value<SyncItemStatus> status,
   Value<String?> error,
   Value<int> bytes,
@@ -8493,7 +8715,7 @@ typedef $$SyncItemsTableCreateCompanionBuilder = SyncItemsCompanion Function({
 typedef $$SyncItemsTableUpdateCompanionBuilder = SyncItemsCompanion Function({
   Value<int> runId,
   Value<SyncItemKind> kind,
-  Value<int> storyId,
+  Value<String> target,
   Value<SyncItemStatus> status,
   Value<String?> error,
   Value<int> bytes,
@@ -8521,8 +8743,8 @@ class $$SyncItemsTableFilterComposer
         builder: (column) => ColumnWithTypeConverterFilters(column),
       );
 
-  ColumnFilters<int> get storyId => $composableBuilder(
-    column: $table.storyId,
+  ColumnFilters<String> get target => $composableBuilder(
+    column: $table.target,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8567,8 +8789,8 @@ class $$SyncItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<int> get storyId => $composableBuilder(
-    column: $table.storyId,
+  ColumnOrderings<String> get target => $composableBuilder(
+    column: $table.target,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -8608,8 +8830,8 @@ class $$SyncItemsTableAnnotationComposer
   GeneratedColumnWithTypeConverter<SyncItemKind, String> get kind =>
       $composableBuilder(column: $table.kind, builder: (column) => column);
 
-  GeneratedColumn<int> get storyId =>
-      $composableBuilder(column: $table.storyId, builder: (column) => column);
+  GeneratedColumn<String> get target =>
+      $composableBuilder(column: $table.target, builder: (column) => column);
 
   GeneratedColumnWithTypeConverter<SyncItemStatus, String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -8657,7 +8879,7 @@ class $$SyncItemsTableTableManager
               ({
                 Value<int> runId = const Value.absent(),
                 Value<SyncItemKind> kind = const Value.absent(),
-                Value<int> storyId = const Value.absent(),
+                Value<String> target = const Value.absent(),
                 Value<SyncItemStatus> status = const Value.absent(),
                 Value<String?> error = const Value.absent(),
                 Value<int> bytes = const Value.absent(),
@@ -8666,7 +8888,7 @@ class $$SyncItemsTableTableManager
               }) => SyncItemsCompanion(
                 runId: runId,
                 kind: kind,
-                storyId: storyId,
+                target: target,
                 status: status,
                 error: error,
                 bytes: bytes,
@@ -8677,7 +8899,7 @@ class $$SyncItemsTableTableManager
               ({
                 required int runId,
                 required SyncItemKind kind,
-                required int storyId,
+                required String target,
                 Value<SyncItemStatus> status = const Value.absent(),
                 Value<String?> error = const Value.absent(),
                 Value<int> bytes = const Value.absent(),
@@ -8686,7 +8908,7 @@ class $$SyncItemsTableTableManager
               }) => SyncItemsCompanion.insert(
                 runId: runId,
                 kind: kind,
-                storyId: storyId,
+                target: target,
                 status: status,
                 error: error,
                 bytes: bytes,

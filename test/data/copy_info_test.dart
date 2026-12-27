@@ -1,12 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/pages/thread/copy_info.dart';
 import 'package:offline_hn/ui/format.dart';
 import 'package:offline_hn/ui/thread_header.dart';
 
 StoryRow _story({String? url = 'https://example.com'}) => StoryRow(
-  id: 1,
+  searchKey: 1,
+  id: const HnStoryId(1),
   title: 't',
   url: url,
   commentCount: 0,
@@ -23,7 +25,7 @@ PageCopyRow _page(
   String? path = 'pages/1.mhtml',
   int bytes = 2411724,
 }) => PageCopyRow(
-  storyId: 1,
+  storyId: const HnStoryId(1),
   kind: PageKind.mhtml,
   relativePath: path,
   bytes: bytes,

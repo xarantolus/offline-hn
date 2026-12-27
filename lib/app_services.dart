@@ -2,17 +2,18 @@ import 'dart:async';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:offline_hn/capture/filter_lists.dart';
+import 'package:offline_hn/data/api/site_source.dart';
 import 'package:offline_hn/data/db/database.dart';
-import 'package:offline_hn/data/api/hn_source.dart';
 import 'package:offline_hn/data/model/daily_time.dart';
+import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/repository/link_repository.dart';
 import 'package:offline_hn/data/repository/overview_repository.dart';
 import 'package:offline_hn/data/repository/page_repository.dart';
+import 'package:offline_hn/data/repository/settings_hold.dart';
 import 'package:offline_hn/data/repository/settings_store.dart';
 import 'package:offline_hn/data/repository/story_repository.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
 import 'package:offline_hn/data/repository/thread_state_repository.dart';
-import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/sync/connection_probe.dart';
 import 'package:offline_hn/sync/filter_list_update.dart';
 import 'package:offline_hn/sync/foreground_marker.dart';
@@ -87,7 +88,10 @@ class AppServices {
       db: db,
       settings: settings,
       stories: stories,
-      threads: ThreadFetcher(HnSource.create(), stories),
+      threads: ThreadFetcher(
+        SiteSource.create(lobstersHold: SettingsHold(settings)),
+        stories,
+      ),
       pages: PageRepository(db),
       links: LinkRepository(db),
       overview: OverviewRepository(db),

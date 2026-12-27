@@ -1,10 +1,14 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 import 'package:offline_hn/data/policy/run_history.dart';
 import 'package:offline_hn/data/repository/overview_repository.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
+
+import '../ids.dart';
 
 RunRecord run({
   SyncOutcome? outcome = SyncOutcome.succeeded,
@@ -238,8 +242,7 @@ void main() {
 
   group('groupFailures', () {
     FailedItem item(int id, String? error) => FailedItem(
-      kind: SyncItemKind.page,
-      id: id,
+      target: PageTarget(HnStoryId(id)),
       error: error,
       title: 'Story $id',
       asThread: false,
@@ -256,19 +259,21 @@ void main() {
         [for (final g in groups) g.reason],
         ['403 Forbidden', '401 Unauthorized'],
       );
-      expect([for (final i in groups.first.items) i.id], [2, 3, 4]);
+      expect(
+        [for (final i in groups.first.items) i.storyId!.number],
+        [2, 3, 4],
+      );
     });
 
     test('a linked page has no story to open', () {
       const link = FailedItem(
-        kind: SyncItemKind.link,
-        id: 9,
+        target: LinkTarget(9),
         error: null,
         title: null,
         asThread: false,
       );
       expect(link.storyId, isNull);
-      expect(item(5, null).storyId, 5);
+      expect(item(5, null).storyId!.number, 5);
     });
   });
 
@@ -294,27 +299,28 @@ void main() {
       await syncs.recordConnection(second.id, ConnectionKind.mobile);
       await syncs.recordListsRefreshed(second.id);
       await syncs.recordPruned(second.id, copies: 3, stories: 1, bytes: 900);
-      await syncs.enqueue(second.id, SyncItemKind.page, [1, 2, 3]);
+      await syncs.enqueue(second.id, [
+        const PageTarget(HnStoryId(1)),
+        const PageTarget(HnStoryId(2)),
+        const PageTarget(HnStoryId(3)),
+      ]);
       await syncs.markItem(
         second.id,
-        SyncItemKind.page,
-        1,
+        const PageTarget(HnStoryId(1)),
         SyncItemStatus.done,
         t0,
         bytes: 500,
       );
       await syncs.markItem(
         second.id,
-        SyncItemKind.page,
-        2,
+        const PageTarget(HnStoryId(2)),
         SyncItemStatus.failed,
         t0,
         error: 'http: HTTP 403',
       );
       await syncs.markItem(
         second.id,
-        SyncItemKind.page,
-        3,
+        const PageTarget(HnStoryId(3)),
         SyncItemStatus.tooLarge,
         t0,
       );
@@ -333,7 +339,7 @@ void main() {
       expect(latest.tally.bytes, 500);
 
       final failed = await overview.failedItems(second.id);
-      expect(failed.single.id, 2);
+      expect(failed.single.storyId!.number, 2);
       expect(failed.single.error, 'http: HTTP 403');
     });
 

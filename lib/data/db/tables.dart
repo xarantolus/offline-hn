@@ -1,14 +1,48 @@
 import 'package:drift/drift.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 
 // What belongs to a story references it with ON DELETE CASCADE, so it goes
 // when the story does.
 
+class StoryIdConverter extends TypeConverter<StoryId, String> {
+  const StoryIdConverter();
+
+  @override
+  StoryId fromSql(String fromDb) => StoryId.fromStored(fromDb);
+
+  @override
+  String toSql(StoryId value) => value.stored;
+}
+
+class CommentIdConverter extends TypeConverter<CommentId, String> {
+  const CommentIdConverter();
+
+  @override
+  CommentId fromSql(String fromDb) => CommentId.fromStored(fromDb);
+
+  @override
+  String toSql(CommentId value) => value.stored;
+}
+
+class FeedKindConverter extends TypeConverter<FeedKind, String> {
+  const FeedKindConverter();
+
+  @override
+  FeedKind fromSql(String fromDb) => FeedKind.fromStored(fromDb);
+
+  @override
+  String toSql(FeedKind value) => value.stored;
+}
+
 @DataClassName('StoryRow')
 class Stories extends Table {
-  IntColumn get id => integer()();
+  /// Ties the row to the search index, which only takes numbers.
+  IntColumn get searchKey => integer().autoIncrement()();
+  TextColumn get id => text().unique().map(const StoryIdConverter())();
   TextColumn get title => text()();
   TextColumn get url => text().nullable()();
   TextColumn get domain => text().nullable()();
@@ -21,22 +55,24 @@ class Stories extends Table {
   DateTimeColumn get firstSeen => dateTime()();
   DateTimeColumn get lastSeen => dateTime()();
   DateTimeColumn get commentsFetchedAt => dateTime().nullable()();
+
+  /// What [commentCount] was when the comments were fetched.
+  IntColumn get commentsFetchedCount => integer().nullable()();
   BoolColumn get read => boolean().withDefault(const Constant(false))();
   BoolColumn get saved => boolean().withDefault(const Constant(false))();
   DateTimeColumn get savedAt => dateTime().nullable()();
   BoolColumn get hidden => boolean().withDefault(const Constant(false))();
-
-  @override
-  Set<Column<Object>> get primaryKey => {id};
 }
 
 @DataClassName('CommentRow')
 @TableIndex(name: 'comments_by_story', columns: {#storyId, #position})
 class Comments extends Table {
-  IntColumn get id => integer()();
-  IntColumn get storyId =>
-      integer().references(Stories, #id, onDelete: KeyAction.cascade)();
-  IntColumn get parentId => integer().nullable()();
+  TextColumn get id => text().map(const CommentIdConverter())();
+  TextColumn get storyId => text()
+      .references(Stories, #id, onDelete: KeyAction.cascade)
+      .map(const StoryIdConverter())();
+  TextColumn get parentId =>
+      text().map(const CommentIdConverter()).nullable()();
   TextColumn get author => text().nullable()();
   TextColumn get html => text().nullable()();
   DateTimeColumn get time => dateTime().nullable()();
@@ -54,10 +90,10 @@ class Comments extends Table {
 @TableIndex(name: 'snapshots_by_story', columns: {#published, #storyId})
 class FeedSnapshots extends Table {
   IntColumn get fetchId => integer()();
-  TextColumn get feedKind => textEnum<FeedKind>()();
+  TextColumn get feedKind => text().map(const FeedKindConverter())();
 
   /// No reference: a ranking is recorded before its stories are fetched.
-  IntColumn get storyId => integer()();
+  TextColumn get storyId => text().map(const StoryIdConverter())();
   IntColumn get rank => integer()();
   DateTimeColumn get fetchedAt => dateTime()();
 
@@ -70,8 +106,9 @@ class FeedSnapshots extends Table {
 
 @DataClassName('PageCopyRow')
 class PageCopies extends Table {
-  IntColumn get storyId =>
-      integer().references(Stories, #id, onDelete: KeyAction.cascade)();
+  TextColumn get storyId => text()
+      .references(Stories, #id, onDelete: KeyAction.cascade)
+      .map(const StoryIdConverter())();
   TextColumn get kind => textEnum<PageKind>()();
   TextColumn get relativePath => text().nullable()();
   IntColumn get bytes => integer().withDefault(const Constant(0))();
@@ -103,8 +140,9 @@ class LinkCopies extends Table {
 
 @DataClassName('LinkReferenceRow')
 class LinkReferences extends Table {
-  IntColumn get storyId =>
-      integer().references(Stories, #id, onDelete: KeyAction.cascade)();
+  TextColumn get storyId => text()
+      .references(Stories, #id, onDelete: KeyAction.cascade)
+      .map(const StoryIdConverter())();
   IntColumn get linkId =>
       integer().references(LinkCopies, #id, onDelete: KeyAction.cascade)();
 
@@ -114,8 +152,9 @@ class LinkReferences extends Table {
 
 @DataClassName('ThreadStateRow')
 class ThreadStates extends Table {
-  IntColumn get storyId =>
-      integer().references(Stories, #id, onDelete: KeyAction.cascade)();
+  TextColumn get storyId => text()
+      .references(Stories, #id, onDelete: KeyAction.cascade)
+      .map(const StoryIdConverter())();
   DateTimeColumn get lastOpenedAt => dateTime()();
   DateTimeColumn get seenUpToCommentTime => dateTime().nullable()();
   TextColumn get collapsedIds => text().withDefault(const Constant(''))();
@@ -151,7 +190,9 @@ class SyncRuns extends Table {
 class SyncItems extends Table {
   IntColumn get runId => integer()();
   TextColumn get kind => textEnum<SyncItemKind>()();
-  IntColumn get storyId => integer()();
+
+  /// A [SyncTarget] of [kind], as stored.
+  TextColumn get target => text()();
   TextColumn get status =>
       textEnum<SyncItemStatus>().withDefault(const Constant('pending'))();
   TextColumn get error => text().nullable()();
@@ -161,7 +202,7 @@ class SyncItems extends Table {
   BoolColumn get asThread => boolean().withDefault(const Constant(false))();
 
   @override
-  Set<Column<Object>> get primaryKey => {runId, kind, storyId};
+  Set<Column<Object>> get primaryKey => {runId, kind, target};
 }
 
 @DataClassName('SettingRow')

@@ -19,9 +19,6 @@ class StoryOpener {
 
   final AppServices _services;
 
-  static Uri discussionUri(int storyId) =>
-      Uri.https('news.ycombinator.com', '/item', {'id': '$storyId'});
-
   Future<void> openSavedCopy(
     BuildContext context,
     StoryRow story,
@@ -36,7 +33,7 @@ class StoryOpener {
       _say(messenger, 'The saved copy is missing');
       return;
     }
-    await _services.pages.markOpened(story.id, DateTime.now());
+    await _services.pages.markOpened(page.storyId, DateTime.now());
     if (!context.mounted) return;
     await _show(
       context,

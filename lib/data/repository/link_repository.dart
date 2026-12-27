@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/link_scope.dart';
 
@@ -80,12 +81,12 @@ class LinkRepository {
   }
 
   /// Replaces what each story links to.
-  Future<void> replaceReferences(Map<int, Set<int>> linkIdsByStory) =>
+  Future<void> replaceReferences(Map<StoryId, Set<int>> linkIdsByStory) =>
       _db.transaction(() async {
         for (final entry in linkIdsByStory.entries) {
           await (_db.delete(
             _db.linkReferences,
-          )..where((r) => r.storyId.equals(entry.key))).go();
+          )..where((r) => r.storyId.equalsValue(entry.key))).go();
           await _db.batch((batch) {
             batch.insertAll(_db.linkReferences, [
               for (final id in entry.value)
@@ -97,13 +98,15 @@ class LinkRepository {
 
   /// Top-level comments in display order, without deleted or dead ones, as
   /// many as links are taken from.
-  Future<Map<int, List<String?>>> topComments(Iterable<int> storyIds) async {
+  Future<Map<StoryId, List<String?>>> topComments(
+    Iterable<StoryId> storyIds,
+  ) async {
     final comments = _db.comments;
     final rows =
         await (_db.select(comments)
               ..where(
                 (c) =>
-                    c.storyId.isIn(storyIds.toList()) &
+                    c.storyId.isInValues(storyIds.toList()) &
                     c.depth.equals(0) &
                     c.deleted.equals(false) &
                     c.dead.equals(false),
@@ -113,7 +116,7 @@ class LinkRepository {
                 (c) => OrderingTerm.asc(c.position),
               ]))
             .get();
-    final byStory = <int, List<String?>>{};
+    final byStory = <StoryId, List<String?>>{};
     for (final row in rows) {
       final list = byStory.putIfAbsent(row.storyId, () => []);
       if (list.length < linkedComments) list.add(row.html);
@@ -121,24 +124,24 @@ class LinkRepository {
     return byStory;
   }
 
-  Future<Set<int>> bookmarkedStoryIds() async => {
+  Future<Set<StoryId>> bookmarkedStoryIds() async => {
     for (final row in await (_db.select(
       _db.stories,
     )..where((s) => s.saved.equals(true))).get())
       row.id,
   };
 
-  Future<Map<int, String>> storyTexts() async => {
+  Future<Map<StoryId, String>> storyTexts() async => {
     for (final row in await (_db.select(
       _db.stories,
     )..where((s) => s.body.isNotNull() & s.body.equals('').not())).get())
       row.id: row.body!,
   };
 
-  Future<Map<int, String?>> storyUrls(Iterable<int> ids) async => {
+  Future<Map<StoryId, String?>> storyUrls(Iterable<StoryId> ids) async => {
     for (final row in await (_db.select(
       _db.stories,
-    )..where((s) => s.id.isIn(ids.toList()))).get())
+    )..where((s) => s.id.isInValues(ids.toList()))).get())
       row.id: row.url,
   };
 

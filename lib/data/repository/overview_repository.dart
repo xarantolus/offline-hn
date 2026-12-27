@@ -6,6 +6,7 @@ import 'package:offline_hn/data/model/feed_kind.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/store_overview.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 import 'package:offline_hn/data/policy/run_history.dart';
 
 /// What past updates did and what is stored now, for the overview page.
@@ -83,11 +84,11 @@ class OverviewRepository {
   Future<List<FailedItem>> failedItems(int runId) async {
     final rows = await _db
         .customSelect(
-          'SELECT i.kind AS kind, i.story_id AS id, i.error AS error, '
+          'SELECT i.kind AS kind, i.target AS target, i.error AS error, '
           'i.as_thread AS as_thread, COALESCE(s.title, l.url) AS title '
           'FROM sync_items i '
-          "LEFT JOIN stories s ON i.kind <> 'link' AND s.id = i.story_id "
-          "LEFT JOIN link_copies l ON i.kind = 'link' AND l.id = i.story_id "
+          "LEFT JOIN stories s ON i.kind <> 'link' AND s.id = i.target "
+          "LEFT JOIN link_copies l ON i.kind = 'link' AND l.id = CAST(i.target AS INTEGER) "
           "WHERE i.run_id = ?1 AND i.status = 'failed' ORDER BY i.rowid",
           variables: [Variable.withInt(runId)],
           readsFrom: {_db.syncItems, _db.stories, _db.linkCopies},
@@ -96,8 +97,10 @@ class OverviewRepository {
     return [
       for (final row in rows)
         FailedItem(
-          kind: SyncItemKind.values.byName(row.read<String>('kind')),
-          id: row.read<int>('id'),
+          target: SyncTarget.fromStored(
+            SyncItemKind.values.byName(row.read<String>('kind')),
+            row.read<String>('target'),
+          ),
           error: row.read<String?>('error'),
           title: row.read<String?>('title'),
           asThread: row.read<bool>('as_thread'),
@@ -167,8 +170,9 @@ class OverviewRepository {
       newestStory: _seconds(row.read<int?>('newest')),
       perFeed: {
         for (final feed in feeds)
-          FeedKind.values.byName(feed.read<String>('feed_kind')): feed
-              .read<int>('n'),
+          FeedKind.fromStored(feed.read<String>('feed_kind')): feed.read<int>(
+            'n',
+          ),
       },
       threads: row.read<int>('threads'),
       comments: row.read<int>('comments'),

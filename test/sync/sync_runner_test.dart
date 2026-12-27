@@ -1,12 +1,14 @@
-import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/local_day.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/settings.dart';
+import 'package:offline_hn/data/model/site.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
 import 'package:offline_hn/data/prune_service.dart';
@@ -18,7 +20,10 @@ import 'package:offline_hn/data/repository/story_repository.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
 import 'package:offline_hn/sync/sync_runner.dart';
 
+import '../ids.dart';
 import 'fakes.dart';
+
+int storyOf(SyncItemRow item) => StoryId.fromStored(item.target).number;
 
 void main() {
   late AppDatabase db;
@@ -47,10 +52,10 @@ void main() {
     pages = PageRepository(db);
     settings = SettingsStore(db);
     hn = FakeHn()
-      ..rankings[FeedKind.top] = [1, 2, 3]
-      ..rankings[FeedKind.best] = [2, 4]
-      ..rankings[FeedKind.ask] = [5]
-      ..rankings[FeedKind.show] = [];
+      ..rankings[HnFeed.top] = [1, 2, 3]
+      ..rankings[HnFeed.best] = [2, 4]
+      ..rankings[HnFeed.ask] = [5]
+      ..rankings[HnFeed.show] = [];
     probe = FakeProbe();
     power = FakePower();
     notifier = FakeNotifier();
@@ -85,12 +90,12 @@ void main() {
     expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
 
     final rankings = await stories.latestRankings(FeedKind.values);
-    expect([for (final s in rankings[FeedKind.top]!) s.id], [1, 2, 3]);
-    expect([for (final s in rankings[FeedKind.best]!) s.id], [2, 4]);
-    expect((await stories.story(3))!.title, 'Story 3');
+    expect([for (final s in rankings[HnFeed.top]!) s.id.number], [1, 2, 3]);
+    expect([for (final s in rankings[HnFeed.best]!) s.id.number], [2, 4]);
+    expect((await stories.story(const HnStoryId(3)))!.title, 'Story 3');
     for (final id in [1, 2, 3, 4, 5]) {
       expect(
-        await stories.watchComments(id).first,
+        await stories.watchComments(HnStoryId(id)).first,
         hasLength(2),
         reason: '$id',
       );
@@ -119,7 +124,7 @@ void main() {
 
         expect(saver.savedLinks, [article]);
         expect(hn.threadCalls, contains(777));
-        expect((await stories.story(777))!.title, 'Story 777');
+        expect((await stories.story(const HnStoryId(777)))!.title, 'Story 777');
         final links = LinkRepository(db);
         expect(
           (await links.copyFor(Uri.parse(article)))!.status,
@@ -219,8 +224,8 @@ void main() {
         LocalDay(day.year, day.month, day.day),
         offsetAt: (_) => Duration.zero,
       );
-      final entries = await stories.watchFeed(kind, bounds).first;
-      return [for (final e in entries) e.story.id]..sort();
+      final entries = await stories.watchFeeds([kind], bounds).first;
+      return [for (final e in entries) e.story.id.number]..sort();
     }
 
     Future<int> unpublishedRows() async => (await (db.select(
@@ -229,14 +234,17 @@ void main() {
 
     setUp(() async {
       await stories.upsertStories([
-        const RemoteStory(id: 90, title: 'Old 90'),
-        const RemoteStory(id: 91, title: 'Old 91'),
+        const RemoteStory(id: HnStoryId(90), title: 'Old 90'),
+        const RemoteStory(id: HnStoryId(91), title: 'Old 91'),
       ], oldAt);
-      await stories.recordSnapshot(FeedKind.top, [90, 91], oldAt);
-      await stories.recordSnapshot(FeedKind.ask, [91], oldAt);
-      hn.rankings[FeedKind.top] = [for (var i = 1; i <= 40; i++) i];
-      hn.rankings[FeedKind.best] = [];
-      hn.rankings[FeedKind.ask] = [50];
+      await stories.recordSnapshot(HnFeed.top, [
+        const HnStoryId(90),
+        const HnStoryId(91),
+      ], oldAt);
+      await stories.recordSnapshot(HnFeed.ask, [const HnStoryId(91)], oldAt);
+      hn.rankings[HnFeed.top] = [for (var i = 1; i <= 40; i++) i];
+      hn.rankings[HnFeed.best] = [];
+      hn.rankings[HnFeed.ask] = [50];
       hn.latency = const Duration(milliseconds: 5);
     });
 
@@ -246,10 +254,12 @@ void main() {
       };
       expect(await runner.run(SyncTrigger.manual), SyncResult.stopped);
 
-      expect(await shown(FeedKind.top), [90, 91]);
+      expect(await shown(HnFeed.top), [90, 91]);
       expect(await unpublishedRows(), greaterThan(0));
       expect(
-        (await stories.watchSearch('Story 4').first).map((e) => e.story.id),
+        (await stories.watchSearch('Story 4').first).map(
+          (e) => e.story.id.number,
+        ),
         isEmpty,
         reason: 'search sees published rankings only',
       );
@@ -257,7 +267,7 @@ void main() {
       hn.onThread = null;
       expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
       expect(
-        await shown(FeedKind.top),
+        await shown(HnFeed.top),
         [for (var i = 1; i <= 40; i++) i, 90, 91]..sort(),
       );
       expect(await unpublishedRows(), 0);
@@ -274,24 +284,24 @@ void main() {
       };
       await runner.run(SyncTrigger.manual);
 
-      expect(await shown(FeedKind.ask), [50, 91], reason: 'ask was complete');
-      expect(await shown(FeedKind.top), [90, 91], reason: 'top was not');
+      expect(await shown(HnFeed.ask), [50, 91], reason: 'ask was complete');
+      expect(await shown(HnFeed.top), [90, 91], reason: 'top was not');
     });
 
     test('a thread that fails does not keep the feed back', () async {
       hn.failingThreads.add(2);
       expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
 
-      expect(await shown(FeedKind.top), contains(2));
-      expect(await shown(FeedKind.top), contains(40));
+      expect(await shown(HnFeed.top), contains(2));
+      expect(await shown(HnFeed.top), contains(40));
     });
 
     test('every thread failing keeps the old feed', () async {
       hn.failingThreads.addAll([for (var i = 1; i <= 40; i++) i]);
       expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
 
-      expect(await shown(FeedKind.top), [90, 91]);
-      expect(await shown(FeedKind.ask), [50, 91]);
+      expect(await shown(HnFeed.top), [90, 91]);
+      expect(await shown(HnFeed.ask), [50, 91]);
       expect(await unpublishedRows(), 0, reason: 'nothing is left behind');
     });
 
@@ -300,17 +310,17 @@ void main() {
         if (id == 3) runner.requestStop();
       };
       expect(await runner.run(SyncTrigger.refresh), SyncResult.stopped);
-      expect(await shown(FeedKind.top), [90, 91]);
+      expect(await shown(HnFeed.top), [90, 91]);
 
       hn.onThread = null;
       expect(await runner.run(SyncTrigger.refresh), SyncResult.completed);
-      expect(await shown(FeedKind.top), contains(40));
+      expect(await shown(HnFeed.top), contains(40));
       expect(await unpublishedRows(), 0);
     });
 
     test('a light refresh with nothing to fetch publishes at once', () async {
       await runner.run(SyncTrigger.manual);
-      hn.rankings[FeedKind.top] = [3, 1];
+      hn.rankings[HnFeed.top] = [3, 1];
       hn.threadCalls.clear();
       now = now.add(const Duration(minutes: 10));
 
@@ -328,8 +338,8 @@ void main() {
       expect(await unpublishedRows(), greaterThan(0));
 
       hn.onThread = null;
-      hn.rankings[FeedKind.top] = [7, 8];
-      hn.rankings[FeedKind.ask] = [];
+      hn.rankings[HnFeed.top] = [7, 8];
+      hn.rankings[HnFeed.ask] = [];
       now = now.add(const Duration(days: 1));
       expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
 
@@ -339,8 +349,8 @@ void main() {
       );
       expect(
         [
-          for (final e in await stories.watchFeed(FeedKind.top, next).first)
-            e.story.id,
+          for (final e in await stories.watchFeeds([HnFeed.top], next).first)
+            e.story.id.number,
         ],
         [7, 8],
       );
@@ -350,9 +360,9 @@ void main() {
 
   group('concurrency', () {
     setUp(() {
-      hn.rankings[FeedKind.top] = [for (var i = 1; i <= 40; i++) i];
-      hn.rankings[FeedKind.best] = [];
-      hn.rankings[FeedKind.ask] = [];
+      hn.rankings[HnFeed.top] = [for (var i = 1; i <= 40; i++) i];
+      hn.rankings[HnFeed.best] = [];
+      hn.rankings[HnFeed.ask] = [];
     });
 
     test('threads are fetched four at a time and all stored', () async {
@@ -394,7 +404,7 @@ void main() {
 
       final done = {
         for (final item in await items(SyncItemKind.page))
-          if (item.status == SyncItemStatus.done) item.storyId,
+          if (item.status == SyncItemStatus.done) storyOf(item),
       };
       expect(done, isNotEmpty);
       expect(done.length, lessThan(32));
@@ -419,8 +429,8 @@ void main() {
   test('top-level comments are stored in HN order', () async {
     hn.kids[1] = [102, 101];
     await runner.run(SyncTrigger.manual);
-    final comments = await stories.watchComments(1).first;
-    expect([for (final c in comments) c.id], [102, 101]);
+    final comments = await stories.watchComments(const HnStoryId(1)).first;
+    expect([for (final c in comments) c.id.number], [102, 101]);
     expect([for (final c in comments) c.position], [0, 1]);
   });
 
@@ -429,7 +439,7 @@ void main() {
     () async {
       probe.kind = ConnectionKind.mobile;
       expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
-      expect(await stories.watchComments(1).first, isNotEmpty);
+      expect(await stories.watchComments(const HnStoryId(1)).first, isNotEmpty);
       expect(saver.saved, isEmpty);
       expect(lists.ensured, 0);
     },
@@ -441,7 +451,7 @@ void main() {
       probe.kind = ConnectionKind.mobile;
       expect(await runner.run(SyncTrigger.scheduled), SyncResult.skipped);
       expect(await runs(), isEmpty);
-      expect(hn.rankingCalls, 0);
+      expect(hn.rankingCalls, isEmpty);
       expect(notifier.events, isEmpty);
     },
   );
@@ -456,7 +466,7 @@ void main() {
       expect(await runner.run(trigger), SyncResult.skipped);
     }
     expect(await runs(), isEmpty);
-    expect(hn.rankingCalls, 0);
+    expect(hn.rankingCalls, isEmpty);
     expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
   });
 
@@ -473,16 +483,12 @@ void main() {
 
     final threads = await items(SyncItemKind.comments);
     expect(
-      threads
-          .where((i) => i.status == SyncItemStatus.failed)
-          .map((i) => i.storyId),
+      threads.where((i) => i.status == SyncItemStatus.failed).map(storyOf),
       [3],
     );
     final pageItems = await items(SyncItemKind.page);
     expect(
-      pageItems
-          .where((i) => i.status == SyncItemStatus.failed)
-          .map((i) => i.storyId),
+      pageItems.where((i) => i.status == SyncItemStatus.failed).map(storyOf),
       [2],
     );
     expect(pageItems.where((i) => i.status == SyncItemStatus.pending), isEmpty);
@@ -522,7 +528,10 @@ void main() {
       hn.unindexedThreads.add(1);
       await runner.run(SyncTrigger.manual);
 
-      expect(await stories.watchComments(1).first, hasLength(2));
+      expect(
+        await stories.watchComments(const HnStoryId(1)).first,
+        hasLength(2),
+      );
       final failed = (await items(SyncItemKind.comments))
           .where((i) => i.status == SyncItemStatus.failed);
       expect(failed.single.error, contains('not indexed'));
@@ -530,11 +539,11 @@ void main() {
   );
 
   test('one dead feed does not stop the others', () async {
-    hn.failingFeeds.add(FeedKind.top);
+    hn.failingFeeds.add(HnFeed.top);
     expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
     final rankings = await stories.latestRankings(FeedKind.values);
-    expect(rankings.containsKey(FeedKind.top), isFalse);
-    expect(rankings[FeedKind.best], isNotEmpty);
+    expect(rankings.containsKey(HnFeed.top), isFalse);
+    expect(rankings[HnFeed.best], isNotEmpty);
   });
 
   test('every feed failing fails the run and records why', () async {
@@ -564,7 +573,7 @@ void main() {
     expect((await runs()).single.outcome, SyncOutcome.succeeded);
     expect(
       hn.rankingCalls,
-      FeedKind.values.length,
+      hasLength(FeedKind.values.length),
       reason: 'ranking is not repeated on resume',
     );
     expect(hn.threadCalls.toSet(), hn.threadCalls.toList().toSet());
@@ -593,7 +602,7 @@ void main() {
       final run = (await runs()).single;
       await syncs.setExecuting(run.id, value: true);
       final fetched = saver.saved.length;
-      final rankings = hn.rankingCalls;
+      final rankings = [...hn.rankingCalls];
       notifier.events.clear();
 
       saver.onSave = null;
@@ -684,7 +693,7 @@ void main() {
       expect(await runner.run(SyncTrigger.manual), SyncResult.paused);
       expect(
         (await items(SyncItemKind.page))
-            .where((i) => i.storyId == 2)
+            .where((i) => storyOf(i) == 2)
             .single
             .status,
         SyncItemStatus.pending,
@@ -749,9 +758,11 @@ void main() {
   });
 
   test('a page that is already saved is not captured again', () async {
-    await stories.upsertStories([const RemoteStory(id: 1, title: 's')], now);
+    await stories.upsertStories([
+      const RemoteStory(id: HnStoryId(1), title: 's'),
+    ], now);
     await pages.recordCaptured(
-      storyId: 1,
+      storyId: const HnStoryId(1),
       kind: PageKind.mhtml,
       relativePath: 'pages/1.mhtml',
       bytes: 5,
@@ -764,12 +775,12 @@ void main() {
   test(
     'threads the user opened are refreshed although off every feed',
     () async {
-      await stories.replaceThread((await hn.thread(99))!, now);
+      await stories.replaceThread((await hn.thread(const HnStoryId(99)))!, now);
       await db
           .into(db.threadStates)
           .insert(
             ThreadStatesCompanion.insert(
-              storyId: const Value(99),
+              storyId: const HnStoryId(99),
               lastOpenedAt: now,
             ),
           );
@@ -781,10 +792,86 @@ void main() {
   );
 
   test('turned-off feeds are not fetched', () async {
-    await settings.set(Settings.enabledFeeds, {FeedKind.ask});
+    await settings.set(Settings.enabledFeeds, {HnFeed.ask});
     await runner.run(SyncTrigger.manual);
-    expect(hn.rankingCalls, 1);
-    expect(await stories.story(1), isNull);
-    expect(await stories.story(5), isNotNull);
+    expect(hn.rankingCalls, [HnFeed.ask, LobstersFeed.hottest]);
+    expect(await stories.story(const HnStoryId(1)), isNull);
+    expect(await stories.story(const HnStoryId(5)), isNotNull);
+  });
+
+  group('with stories on both sites', () {
+    const a = LobstersStoryId('aaaaaa');
+    const b = LobstersStoryId('bbbbbb');
+    final day = dayBoundsUtc(
+      const LocalDay(2026, 10, 10),
+      offsetAt: (_) => Duration.zero,
+    );
+
+    Future<List<FeedEntry>> top() =>
+        stories.watchFeeds([HnFeed.top, LobstersFeed.hottest], day).first;
+
+    setUp(() {
+      hn.lobsters.addAll([a, b]);
+      hn.lobstersUrls[a] = Uri.parse('https://a.example/');
+      // Story 2 on Hacker News links here too.
+      hn.lobstersUrls[b] = Uri.parse('https://www.example.com/2/');
+    });
+
+    test('Top takes turns and shows a shared article once', () async {
+      expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
+      final shown = await top();
+      expect(
+        [for (final e in shown) e.ids],
+        [
+          [const HnStoryId(1)],
+          [a],
+          [const HnStoryId(2), b],
+          [const HnStoryId(3)],
+        ],
+      );
+      final comments = await stories.watchComments(a).first;
+      expect(comments.single.id, const LobstersCommentId('aaaaaac'));
+    });
+
+    test('a shared article is saved once and found from both posts', () async {
+      await runner.run(SyncTrigger.manual);
+      expect(saver.savedUrls.where((u) => u.contains('example.com/2')), [
+        'https://example.com/2',
+      ]);
+      expect((await pages.watch(b).first)!.storyId, const HnStoryId(2));
+      expect((await stories.watchElsewhere(b).first)!.id, const HnStoryId(2));
+      expect((await stories.watchElsewhere(const HnStoryId(2)).first)!.id, b);
+      expect(await stories.watchElsewhere(a).first, isNull);
+    });
+
+    test(
+      'Lobsters being down keeps its stories and updates the rest',
+      () async {
+        await runner.run(SyncTrigger.manual);
+        hn.failingFeeds.add(LobstersFeed.hottest);
+        hn.rankings[HnFeed.top] = [7];
+        now = now.add(const Duration(hours: 5));
+        expect(await runner.run(SyncTrigger.manual), SyncResult.completed);
+        final shown = {for (final e in await top()) ...e.ids};
+        expect(shown, containsAll(<StoryId>[a, b, const HnStoryId(7)]));
+      },
+    );
+
+    test('a Lobsters thread is read again only when its count moved', () async {
+      await runner.run(SyncTrigger.manual);
+      expect(hn.lobstersThreadCalls, unorderedEquals([a, b]));
+      hn.lobstersThreadCalls.clear();
+      hn.lobstersCounts[b] = 9;
+      now = now.add(const Duration(days: 1));
+      await runner.run(SyncTrigger.scheduled);
+      expect(hn.lobstersThreadCalls, [b]);
+    });
+
+    test('turned off, Lobsters is neither asked nor shown', () async {
+      await settings.set(Settings.enabledSites, {Site.hackerNews});
+      await runner.run(SyncTrigger.manual);
+      expect(hn.rankingCalls, isNot(contains(LobstersFeed.hottest)));
+      expect(hn.lobstersThreadCalls, isEmpty);
+    });
   });
 }

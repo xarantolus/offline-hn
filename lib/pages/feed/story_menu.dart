@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:offline_hn/data/db/database.dart';
 
 enum StoryAction { comments, bookmark, read, hide, share }
 
-Future<StoryAction?> showStoryMenu(BuildContext context, StoryRow story) {
+Future<StoryAction?> showStoryMenu(
+  BuildContext context, {
+  required bool saved,
+  required bool read,
+}) {
   return showModalBottomSheet<StoryAction>(
     context: context,
     showDragHandle: true,
@@ -20,14 +23,14 @@ Future<StoryAction?> showStoryMenu(BuildContext context, StoryRow story) {
           _item(
             context,
             StoryAction.bookmark,
-            story.saved ? Icons.bookmark : Icons.bookmark_border,
-            story.saved ? 'Remove bookmark' : 'Bookmark',
+            saved ? Icons.bookmark : Icons.bookmark_border,
+            saved ? 'Remove bookmark' : 'Bookmark',
           ),
           _item(
             context,
             StoryAction.read,
-            story.read ? Icons.mark_email_unread_outlined : Icons.done,
-            story.read ? 'Mark as unread' : 'Mark as read',
+            read ? Icons.mark_email_unread_outlined : Icons.done,
+            read ? 'Mark as unread' : 'Mark as read',
           ),
           _item(context, StoryAction.share, Icons.ios_share, 'Share'),
           _item(

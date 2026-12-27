@@ -1,4 +1,5 @@
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 
 /// Which staged rankings may become visible. [rankings] are the story ids per
@@ -9,8 +10,8 @@ import 'package:offline_hn/data/model/sync_enums.dart';
 /// exception is a ranking where every attempt failed: that is an outage, not
 /// stories without comments, and the feed keeps showing what it had.
 Set<FeedKind> feedsReadyToPublish({
-  required Map<FeedKind, List<int>> rankings,
-  required Map<int, SyncItemStatus> threads,
+  required Map<FeedKind, List<StoryId>> rankings,
+  required Map<StoryId, SyncItemStatus> threads,
 }) {
   final ready = <FeedKind>{};
   for (final entry in rankings.entries) {

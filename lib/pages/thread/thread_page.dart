@@ -6,6 +6,7 @@ import 'package:offline_hn/app_services_scope.dart';
 import 'package:offline_hn/comments/comment_block.dart';
 import 'package:offline_hn/comments/comment_parser.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/open_thread.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/settings.dart';
@@ -34,13 +35,17 @@ class ThreadPage extends StatefulWidget {
     this.focusCommentId,
     this.openArticle = false,
     this.onArticleOpened,
+    this.onSwitch,
     this.active = true,
   });
 
-  final int storyId;
-  final int? focusCommentId;
+  final StoryId storyId;
+  final CommentId? focusCommentId;
   final bool openArticle;
   final VoidCallback? onArticleOpened;
+
+  /// Asks for the discussion of the same article on the other site.
+  final ValueChanged<StoryId>? onSwitch;
 
   /// False for a page a pager builds beside the one on screen: it loads, but
   /// nothing counts as opened until it is active.
@@ -54,23 +59,23 @@ class ThreadPageState extends State<ThreadPage> {
   final _open = OpenThread();
   final _positions = ItemPositionsListener.create();
   final _scroll = ItemScrollController();
-  final _blocks = <int, List<CommentBlock>>{};
+  final _blocks = <CommentId, List<CommentBlock>>{};
   final _subscriptions = <StreamSubscription<Object?>>[];
   StreamSubscription<List<CommentRow>>? _comments;
   final _selection = SelectionGuard();
   Timer? _settle;
   Timer? _flashEnd;
-  int? _flashId;
+  CommentId? _flashId;
   int _flashes = 0;
-  Set<int> _closing = {};
-  Set<int> _entering = {};
+  Set<CommentId> _closing = {};
+  Set<CommentId> _entering = {};
 
   late final AppServices _services = AppServicesScope.of(context);
   late final StoryOpener _opener = StoryOpener(_services);
   late final Stream<Set<String>> _savedLinks = _services.links.watchSavedUrls();
 
   AppSettings _settings = AppSettings.defaults();
-  Set<int> _collapsed = {};
+  Set<CommentId> _collapsed = {};
   DateTime? _previousSeen;
   String? _storyAuthor;
   bool _ready = false;
@@ -214,7 +219,7 @@ class ThreadPageState extends State<ThreadPage> {
 
   /// The comment at the top of the screen and how far it is scrolled, or
   /// null when the header is.
-  (int?, double) _topOfScreen() {
+  (CommentId?, double) _topOfScreen() {
     final onScreen = _positions.itemPositions.value.where(
       (p) => p.itemTrailingEdge > 0,
     );
@@ -251,14 +256,14 @@ class ThreadPageState extends State<ThreadPage> {
     ];
   }
 
-  int? _indexOfComment(int? id) {
+  int? _indexOfComment(CommentId? id) {
     if (id == null) return null;
     final at = _visible.indexWhere((c) => c.row.id == id);
     return at < 0 ? null : at + 1;
   }
 
   /// The index of [id], opening whatever collapsed comments hide it.
-  int? _reveal(int? id) {
+  int? _reveal(CommentId? id) {
     if (id == null) return null;
     final parents = {for (final c in _open.shown) c.id: c.parentId};
     final hiding = collapsedAbove(id, _collapsed, parentOf: (c) => parents[c]);
@@ -275,7 +280,7 @@ class ThreadPageState extends State<ThreadPage> {
   }
 
   /// Once the page has slid in, so the highlight is not spent on the way.
-  Future<void> _flashOnArrival(int id) async {
+  Future<void> _flashOnArrival(CommentId id) async {
     final animation = ModalRoute.of(context)?.animation;
     if (animation != null && !animation.isCompleted) {
       final arrived = Completer<void>();
@@ -291,7 +296,7 @@ class ThreadPageState extends State<ThreadPage> {
     if (mounted) setState(() => _flash(id));
   }
 
-  void _flash(int id) {
+  void _flash(CommentId id) {
     _flashEnd?.cancel();
     _flashId = id;
     _flashes++;
@@ -300,7 +305,7 @@ class ThreadPageState extends State<ThreadPage> {
     });
   }
 
-  void _toggle(int id) {
+  void _toggle(CommentId id) {
     _finishSettling();
     final before = _visible;
     final collapsing = !_collapsed.remove(id);
@@ -350,7 +355,7 @@ class ThreadPageState extends State<ThreadPage> {
     if (mounted) setState(() {});
   }
 
-  void _keepBylineInView(int id) {
+  void _keepBylineInView(CommentId id) {
     final index = _visible.indexWhere((c) => c.row.id == id) + 1;
     final position = _positions.itemPositions.value
         .where((p) => p.index == index)
@@ -374,14 +379,8 @@ class ThreadPageState extends State<ThreadPage> {
       return;
     }
     if (!mounted) return;
-    final itemId = link.itemId;
-    if (itemId != null) {
-      final anchor = hnCommentAnchor(link.uri);
-      final found =
-          (anchor == null
-              ? null
-              : await _services.stories.locateItem(anchor)) ??
-          await _services.stories.locateItem(itemId);
+    if (link.discussion case final discussion?) {
+      final found = await _services.stories.locate(discussion);
       if (!mounted) return;
       if (found != null) {
         _goTo(found.storyId, found.commentId);
@@ -391,7 +390,7 @@ class ThreadPageState extends State<ThreadPage> {
     await _opener.openWeb(context, link.uri);
   }
 
-  void _goTo(int storyId, int? commentId) {
+  void _goTo(StoryId storyId, CommentId? commentId) {
     if (storyId != widget.storyId) {
       unawaited(
         Navigator.of(context).push(
@@ -414,7 +413,7 @@ class ThreadPageState extends State<ThreadPage> {
 
   /// Waits a frame first: opening collapsed comments changes the list, and
   /// the index is only valid once it is built.
-  Future<void> _scrollThenFlash(int? index, int? commentId) async {
+  Future<void> _scrollThenFlash(int? index, CommentId? commentId) async {
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted) return;
     await _scroll.scrollTo(
@@ -521,6 +520,7 @@ class ThreadPageState extends State<ThreadPage> {
           return SelectionArea(
             child: ThreadHeaderView(
               storyId: widget.storyId,
+              onSwitch: widget.onSwitch,
               newComments: newCount,
               textSize: textSize,
               onLink: (link) => unawaited(_openLink(link)),

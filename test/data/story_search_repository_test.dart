@@ -2,7 +2,10 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/repository/story_repository.dart';
+
+import '../ids.dart';
 
 RemoteStory story(
   int id,
@@ -12,7 +15,7 @@ RemoteStory story(
   String? text,
   int? points,
 }) => RemoteStory(
-  id: id,
+  id: HnStoryId(id),
   title: title,
   url: url == null ? null : Uri.parse(url),
   by: by,
@@ -49,7 +52,8 @@ void main() {
   tearDown(() => db.close());
 
   Future<List<int>> find(String query) async => [
-    for (final e in await stories.watchSearch(query, now: t0).first) e.story.id,
+    for (final e in await stories.watchSearch(query, now: t0).first)
+      e.story.id.number,
   ];
 
   test('finds by title, domain, author and the text of a post', () async {
@@ -79,9 +83,11 @@ void main() {
   });
 
   test('hidden and deleted stories are not found', () async {
-    await stories.setHidden(2, value: true);
+    await stories.setHidden(const HnStoryId(2), value: true);
     expect(await find('postgres'), isEmpty);
-    await (db.delete(db.stories)..where((s) => s.id.equals(1))).go();
+    await (db.delete(
+      db.stories,
+    )..where((s) => s.id.equalsValue(const HnStoryId(1)))).go();
     expect(await find('rust'), isEmpty);
   });
 

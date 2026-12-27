@@ -2,51 +2,21 @@ import 'package:drift/drift.dart';
 import 'package:html/parser.dart' show parseFragment;
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/db/same_article.dart';
 import 'package:offline_hn/data/db/throttled_watch.dart';
 import 'package:offline_hn/data/db/waiting_stories.dart';
 import 'package:offline_hn/data/model/comment_tree.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 import 'package:offline_hn/data/model/domain.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/local_day.dart';
-import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/capture_scope.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
+import 'package:offline_hn/data/policy/feed_mix.dart';
 import 'package:offline_hn/data/policy/story_search.dart';
 import 'package:offline_hn/data/policy/sync_scope.dart';
-
-class FeedEntry {
-  const FeedEntry({required this.story, required this.bestRank, this.page});
-
-  final StoryRow story;
-  final int bestRank;
-  final PageCopyRow? page;
-
-  bool get hasCopy {
-    final page = this.page;
-    return page != null &&
-        page.status == PageStatus.ok &&
-        page.relativePath != null;
-  }
-
-  /// Whether a list would show this entry exactly like [other]. The times a
-  /// sync stamps on every story it touches are not shown.
-  bool showsSameAs(FeedEntry other) =>
-      bestRank == other.bestRank &&
-      hasCopy == other.hasCopy &&
-      story.copyWith(
-            lastSeen: other.story.lastSeen,
-            commentsFetchedAt: Value(other.story.commentsFetchedAt),
-          ) ==
-          other.story;
-}
-
-bool showSameEntries(List<FeedEntry> a, List<FeedEntry> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (!a[i].showsSameAs(b[i])) return false;
-  }
-  return true;
-}
 
 class StoryRepository {
   const StoryRepository(this._db);
@@ -64,9 +34,16 @@ class StoryRepository {
     interval: _listRefresh,
   ).distinct(showSameEntries);
 
-  /// Stories that appeared in [kind]'s snapshots within [day], best rank of
-  /// the day first.
-  Stream<List<FeedEntry>> watchFeed(FeedKind kind, DayBounds day) {
+  /// Stories that appeared in the snapshots of [kinds] within [day], best
+  /// rank of the day first, and mixed when there are several.
+  Stream<List<FeedEntry>> watchFeeds(List<FeedKind> kinds, DayBounds day) =>
+      _watchList(
+        [_db.feedSnapshots, _db.stories, _db.pageCopies],
+        () async =>
+            mixFeeds([for (final kind in kinds) await _feed(kind, day)]),
+      );
+
+  Future<List<FeedEntry>> _feed(FeedKind kind, DayBounds day) async {
     final snapshots = _db.feedSnapshots;
     final bestRank = snapshots.rank.min();
     final query =
@@ -91,17 +68,14 @@ class StoryRepository {
             OrderingTerm.asc(_db.stories.id),
           ]);
 
-    return _watchList(
-      [snapshots, _db.stories, _db.pageCopies],
-      () async => [
-        for (final row in await query.get())
-          FeedEntry(
-            story: row.readTable(_db.stories),
-            bestRank: row.read(bestRank)!,
-            page: row.readTableOrNull(_db.pageCopies),
-          ),
-      ],
-    );
+    return [
+      for (final row in await query.get())
+        FeedEntry(
+          story: row.readTable(_db.stories),
+          bestRank: row.read(bestRank)!,
+          page: row.readTableOrNull(_db.pageCopies),
+        ),
+    ];
   }
 
   /// Bookmarked stories, the latest bookmark first. A bookmark made before
@@ -152,7 +126,7 @@ class StoryRepository {
             readsFrom: {_db.stories, _db.feedSnapshots},
           )
         : _db.customSelect(
-            '''SELECT s.* FROM story_search f JOIN stories s ON s.id = f.rowid
+            '''SELECT s.* FROM story_search f JOIN stories s ON s.search_key = f.rowid
             WHERE story_search MATCH ?1 AND s.hidden = 0
               AND s.id NOT IN $waitingStoryIds
             ORDER BY bm25(story_search, 10, 3, 2) LIMIT $_candidateLimit''',
@@ -160,8 +134,9 @@ class StoryRepository {
             readsFrom: {_db.stories, _db.feedSnapshots},
           );
     return select.watch().asyncMap((rows) async {
-      final stories = <int, StoryRow>{
-        for (final row in rows) row.read<int>('id'): _db.stories.map(row.data),
+      final stories = <StoryId, StoryRow>{
+        for (final row in rows)
+          if (_db.stories.map(row.data) case final story) story.id: story,
       };
       final posts =
           await (_db.select(_db.stories)..where(
@@ -182,7 +157,7 @@ class StoryRepository {
       final pages = {
         for (final page in await (_db.select(
           _db.pageCopies,
-        )..where((p) => p.storyId.isIn(ids))).get())
+        )..where((p) => p.storyId.isInValues(ids))).get())
           page.storyId: page,
       };
       return [
@@ -212,7 +187,7 @@ class StoryRepository {
   /// Days are computed at query time, so a timezone change shows on the next
   /// subscription rather than on an emission.
   Stream<List<LocalDay>> watchStoredDays(
-    FeedKind kind, {
+    List<FeedKind> kinds, {
     UtcOffsetAt offsetAt = deviceOffsetAt,
   }) {
     final snapshots = _db.feedSnapshots;
@@ -220,7 +195,7 @@ class StoryRepository {
     final query = _db.selectOnly(snapshots)
       ..addColumns([fetchedAt])
       ..where(
-        snapshots.feedKind.equalsValue(kind) & snapshots.published.equals(true),
+        snapshots.feedKind.isInValues(kinds) & snapshots.published.equals(true),
       )
       ..groupBy([snapshots.fetchId]);
     return query.watch().map(
@@ -239,9 +214,9 @@ class StoryRepository {
     return query.watchSingle().map((row) => row.read(newest));
   }
 
-  Future<StoryRow?> story(int id) => (_db.select(
+  Future<StoryRow?> story(StoryId id) => (_db.select(
     _db.stories,
-  )..where((s) => s.id.equals(id))).getSingleOrNull();
+  )..where((s) => s.id.equalsValue(id))).getSingleOrNull();
 
   /// Each feed's newest snapshot in rank order, the published one unless
   /// [staged] asks for a ranking still waiting for its comments. A story with
@@ -306,28 +281,54 @@ class StoryRepository {
           lastOpenedAt: row.readTableOrNull(_db.threadStates)?.lastOpenedAt,
           storyTime: row.readTable(_db.stories).time,
           commentCount: row.readTable(_db.stories).commentCount,
+          fetchedCount: row.readTable(_db.stories).commentsFetchedCount,
         ),
     ];
   }
 
-  /// Where an HN item id lives in the store: a story, or a comment of one.
-  /// Null when the item is not stored.
-  Future<({int storyId, int? commentId})?> locateItem(int itemId) async {
-    if (await story(itemId) != null) return (storyId: itemId, commentId: null);
+  /// What [link] leads to in the store: a story, or a comment of one. Null
+  /// when it is not stored.
+  Future<({StoryId storyId, CommentId? commentId})?> locate(
+    DiscussionLink link,
+  ) async => switch (link) {
+    HnItemLink(:final number, :final comment) =>
+      await _locateComment(comment) ??
+          await _locateStory(HnStoryId(number)) ??
+          await _locateComment(HnCommentId(number)),
+    LobstersStoryLink(:final story, :final comment) =>
+      await _locateComment(comment) ?? await _locateStory(story),
+    LobstersCommentLink(:final comment) => await _locateComment(comment),
+  };
+
+  Future<({StoryId storyId, CommentId? commentId})?> _locateStory(
+    StoryId id,
+  ) async => await story(id) == null ? null : (storyId: id, commentId: null);
+
+  Future<({StoryId storyId, CommentId? commentId})?> _locateComment(
+    CommentId? id,
+  ) async {
+    if (id == null) return null;
     final comment = await (_db.select(
       _db.comments,
-    )..where((c) => c.id.equals(itemId))).getSingleOrNull();
-    if (comment == null || await story(comment.storyId) == null) return null;
-    return (storyId: comment.storyId, commentId: itemId);
+    )..where((c) => c.id.equalsValue(id))).getSingleOrNull();
+    return comment == null ? null : (storyId: comment.storyId, commentId: id);
   }
 
-  Stream<StoryRow?> watchStory(int id) => (_db.select(
+  Stream<StoryRow?> watchStory(StoryId id) => (_db.select(
     _db.stories,
-  )..where((s) => s.id.equals(id))).watchSingleOrNull();
+  )..where((s) => s.id.equalsValue(id))).watchSingleOrNull();
 
-  Stream<List<CommentRow>> watchComments(int storyId) =>
+  /// The post of the same article on the other site, while it is stored.
+  Stream<StoryRow?> watchElsewhere(StoryId id) => watchStory(id)
+      .asyncMap(
+        (story) async =>
+            story == null ? null : await sameArticleElsewhere(_db, story),
+      )
+      .distinct();
+
+  Stream<List<CommentRow>> watchComments(StoryId storyId) =>
       (_db.select(_db.comments)
-            ..where((c) => c.storyId.equals(storyId))
+            ..where((c) => c.storyId.equalsValue(storyId))
             ..orderBy([(c) => OrderingTerm.asc(c.position)]))
           .watch();
 
@@ -341,7 +342,7 @@ class StoryRepository {
           batch.insert(
             _db.stories,
             StoriesCompanion.insert(
-              id: Value(story.id),
+              id: story.id,
               title: title,
               url: Value(story.url?.toString()),
               domain: Value(domainOf(story.url)),
@@ -355,6 +356,7 @@ class StoryRepository {
               lastSeen: now,
             ),
             onConflict: DoUpdate(
+              target: [_db.stories.id],
               (_) => StoriesCompanion(
                 title: Value(title),
                 url: Value(story.url?.toString()),
@@ -376,7 +378,7 @@ class StoryRepository {
   /// [publishRanking]. Returns the new fetch id.
   Future<int> recordSnapshot(
     FeedKind kind,
-    List<int> rankedIds,
+    List<StoryId> rankedIds,
     DateTime fetchedAt, {
     bool staged = false,
   }) => _db.transaction(() async {
@@ -423,14 +425,14 @@ class StoryRepository {
       await upsertStories([thread.story], now);
       await (_db.delete(
         _db.comments,
-      )..where((c) => c.storyId.equals(thread.story.id))).go();
+      )..where((c) => c.storyId.equalsValue(thread.story.id))).go();
       await _db.batch((batch) {
         batch.insertAll(_db.comments, [
           for (final entry in flat)
             CommentsCompanion.insert(
-              id: Value(entry.comment.id),
+              id: entry.comment.id,
               storyId: thread.story.id,
-              parentId: Value(entry.comment.parentId),
+              parentId: Value(entry.parent),
               author: Value(entry.comment.by),
               html: Value(entry.comment.text),
               time: Value(entry.comment.time),
@@ -441,26 +443,33 @@ class StoryRepository {
             ),
         ], mode: InsertMode.insertOrReplace);
       });
-      await (_db.update(_db.stories)
-            ..where((s) => s.id.equals(thread.story.id)))
-          .write(StoriesCompanion(commentsFetchedAt: Value(now)));
+      await (_db.update(
+        _db.stories,
+      )..where((s) => s.id.equalsValue(thread.story.id))).write(
+        StoriesCompanion(
+          commentsFetchedAt: Value(now),
+          commentsFetchedCount: Value(thread.story.commentCount),
+        ),
+      );
     });
   }
 
-  Future<void> setRead(int id, {required bool value}) =>
+  Future<void> setRead(StoryId id, {required bool value}) =>
       _write(id, StoriesCompanion(read: Value(value)));
 
-  Future<void> setSaved(int id, {required bool value, DateTime? now}) => _write(
-    id,
-    StoriesCompanion(
-      saved: Value(value),
-      savedAt: Value(value ? (now ?? DateTime.now()) : null),
-    ),
-  );
+  Future<void> setSaved(StoryId id, {required bool value, DateTime? now}) =>
+      _write(
+        id,
+        StoriesCompanion(
+          saved: Value(value),
+          savedAt: Value(value ? (now ?? DateTime.now()) : null),
+        ),
+      );
 
-  Future<void> setHidden(int id, {required bool value}) =>
+  Future<void> setHidden(StoryId id, {required bool value}) =>
       _write(id, StoriesCompanion(hidden: Value(value)));
 
-  Future<void> _write(int id, StoriesCompanion change) =>
-      (_db.update(_db.stories)..where((s) => s.id.equals(id))).write(change);
+  Future<void> _write(StoryId id, StoriesCompanion change) => (_db.update(
+    _db.stories,
+  )..where((s) => s.id.equalsValue(id))).write(change);
 }

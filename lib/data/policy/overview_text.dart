@@ -8,13 +8,6 @@ import 'package:offline_hn/data/policy/network_policy.dart';
 import 'package:offline_hn/sync/schedule_policy.dart';
 import 'package:offline_hn/ui/format.dart';
 
-String feedName(FeedKind kind) => switch (kind) {
-  FeedKind.top => 'Top',
-  FeedKind.best => 'Best',
-  FeedKind.ask => 'Ask',
-  FeedKind.show => 'Show',
-};
-
 /// "1,234 stories", with the days they cover when they differ.
 String storiesLine(StoreOverview store, String Function(DateTime) date) {
   final count = pluralize(store.stories, 'story', 'stories');
@@ -30,7 +23,7 @@ String storiesLine(StoreOverview store, String Function(DateTime) date) {
 String feedsLine(Map<FeedKind, int> perFeed) => [
   for (final kind in FeedKind.values)
     if ((perFeed[kind] ?? 0) > 0)
-      '${feedName(kind)} ${formatCount(perFeed[kind]!)}',
+      '${kind.label} ${formatCount(perFeed[kind]!)}',
 ].join(' · ');
 
 String threadsLine(StoreOverview store) =>

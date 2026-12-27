@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 /// Where row [index] starts, guessed from a row that is built and so has a
 /// known position: [anchorIndex] at [anchorOffset], with rows [average] tall.
@@ -28,13 +29,13 @@ class StoryListPlace {
 
   static const _attempts = 8;
 
-  GlobalKey keyFor(int id) => GlobalObjectKey((_owner, id));
+  GlobalKey keyFor(StoryId id) => GlobalObjectKey((_owner, id));
 
   void dispose() => controller.dispose();
 
   /// Notes where the row of [id] sits, so the story that replaces it lands in
   /// the same place.
-  void remember(int id) {
+  void remember(StoryId id) {
     final context = keyFor(id).currentContext;
     final box = context?.findRenderObject();
     if (box is! RenderBox || !box.attached || !controller.hasClients) return;
@@ -46,12 +47,12 @@ class StoryListPlace {
   }
 
   /// Scrolls to row [index] of [count], the story [id].
-  void show(int id, {required int index, required int count}) {
+  void show(StoryId id, {required int index, required int count}) {
     _generation++;
     _aim(id, index, count, _generation, _attempts);
   }
 
-  void _aim(int id, int index, int count, int generation, int attempts) {
+  void _aim(StoryId id, int index, int count, int generation, int attempts) {
     if (generation != _generation || !controller.hasClients) return;
     final position = controller.position;
     final box = keyFor(id).currentContext?.findRenderObject();

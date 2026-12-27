@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/db/database.dart';
 import 'package:offline_hn/data/model/comment_order.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/open_thread.dart';
 import 'package:offline_hn/data/policy/comment_arrangement.dart';
+
+import '../ids.dart';
 
 CommentRow _comment(
   int id, {
@@ -13,9 +16,9 @@ CommentRow _comment(
   String? html = 'text',
   bool deleted = false,
 }) => CommentRow(
-  id: id,
-  storyId: 1,
-  parentId: parent ?? 1,
+  id: HnCommentId(id),
+  storyId: const HnStoryId(1),
+  parentId: parent == null ? null : HnCommentId(parent),
   author: 'a$id',
   html: html,
   time: DateTime.utc(2026, 10, 10, 6, minute),
@@ -36,7 +39,9 @@ List<CommentRow> _thread() => [
   _comment(31, parent: 30, position: 6, depth: 1, minute: 10),
 ];
 
-List<int> _ids(List<ArrangedComment> list) => [for (final c in list) c.row.id];
+List<int> _ids(List<ArrangedComment> list) => [
+  for (final c in list) c.row.id.number,
+];
 
 void main() {
   group('arranging a thread', () {

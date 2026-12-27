@@ -1,6 +1,7 @@
 import 'package:json_annotation/json_annotation.dart';
 import 'package:offline_hn/data/api/lenient.dart';
 import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 part 'algolia_json.g.dart';
 
@@ -47,7 +48,7 @@ class AlgoliaHit {
     final id = objectId ?? storyId;
     if (id == null) return null;
     return RemoteStory(
-      id: id,
+      id: HnStoryId(id),
       title: title,
       url: url,
       by: author,
@@ -75,7 +76,6 @@ class AlgoliaNode {
     this.points,
     this.createdAtI,
     this.text,
-    this.parentId,
     this.storyId,
     this.children = const [],
   });
@@ -100,8 +100,6 @@ class AlgoliaNode {
   @JsonKey(fromJson: lenientString)
   final String? text;
   @JsonKey(fromJson: lenientInt)
-  final int? parentId;
-  @JsonKey(fromJson: lenientInt)
   final int? storyId;
   @JsonKey(fromJson: _readChildren)
   final List<AlgoliaNode> children;
@@ -110,8 +108,7 @@ class AlgoliaNode {
     final id = this.id;
     if (id == null) return null;
     return RemoteComment(
-      id: id,
-      parentId: parentId,
+      id: HnCommentId(id),
       by: author,
       text: text,
       time: createdAtI,
@@ -120,13 +117,16 @@ class AlgoliaNode {
     );
   }
 
-  RemoteThread? toThread() {
+  HnItem? toItem() {
     final id = this.id;
     if (id == null) return null;
+    if (type == ItemType.comment) {
+      return CommentOfStory(storyId == null ? null : HnStoryId(storyId!));
+    }
     final comments = _comments(children);
     return RemoteThread(
       story: RemoteStory(
-        id: id,
+        id: HnStoryId(id),
         title: title,
         url: url,
         by: author,
@@ -137,7 +137,6 @@ class AlgoliaNode {
         text: text,
       ),
       comments: comments,
-      containingStoryId: storyId,
     );
   }
 }
@@ -159,5 +158,5 @@ List<RemoteStory> parseSearchHits(Object? json) {
   ];
 }
 
-RemoteThread? parseThread(Object? json) =>
-    json is Map<String, Object?> ? AlgoliaNode.fromJson(json).toThread() : null;
+HnItem? parseItem(Object? json) =>
+    json is Map<String, Object?> ? AlgoliaNode.fromJson(json).toItem() : null;

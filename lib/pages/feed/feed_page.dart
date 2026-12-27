@@ -8,9 +8,9 @@ import 'package:offline_hn/data/model/feed_kind.dart';
 import 'package:offline_hn/data/model/feed_tab.dart';
 import 'package:offline_hn/data/model/local_day.dart';
 import 'package:offline_hn/data/model/settings.dart';
-import 'package:offline_hn/data/policy/keep_window.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
+import 'package:offline_hn/data/policy/keep_window.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
 import 'package:offline_hn/pages/feed/feed_list.dart';
 import 'package:offline_hn/pages/feed/search_page.dart';
@@ -31,13 +31,10 @@ class FeedPage extends StatefulWidget {
 
 class _FeedPageState extends State<FeedPage> {
   late final AppServices _services = AppServicesScope.of(context);
-  late final Map<FeedKind, Stream<List<LocalDay>>> _days = {
-    for (final kind in FeedKind.values)
-      kind: _services.stories.watchStoredDays(kind),
-  };
+  final _days = <FeedTab, (List<FeedKind>, Stream<List<LocalDay>>)>{};
   late final Stream<Set<FeedKind>> _enabled = _services.settings
       .watch()
-      .map((s) => s.enabledFeeds)
+      .map((s) => s.feeds)
       .distinct(setEquals);
   late final Stream<SyncProgress?> _progress = _services.sync.progress;
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -52,6 +49,7 @@ class _FeedPageState extends State<FeedPage> {
   /// Null until the settings have been read, so a list is never built with the
   /// wrong answer and then animated into the right one.
   bool? _hideRead;
+  bool _showSite = false;
 
   @override
   void initState() {
@@ -64,12 +62,14 @@ class _FeedPageState extends State<FeedPage> {
 
   void _onSettings(AppSettings settings) {
     if (settings.keepDays == _keepDays &&
-        settings.hideReadStories == _hideRead) {
+        settings.hideReadStories == _hideRead &&
+        settings.mixesSites == _showSite) {
       return;
     }
     setState(() {
       _keepDays = settings.keepDays;
       _hideRead = settings.hideReadStories;
+      _showSite = settings.mixesSites;
     });
   }
 
@@ -158,25 +158,39 @@ class _FeedPageState extends State<FeedPage> {
     );
   }
 
+  /// Null for the bookmarks, which have no days.
+  Stream<List<LocalDay>>? _daysOf(FeedTab tab, List<FeedKind> kinds) {
+    if (!tab.isFeed) return null;
+    final known = _days[tab];
+    if (known != null && listEquals(known.$1, kinds)) return known.$2;
+    final days = _services.stories.watchStoredDays(kinds);
+    _days[tab] = (kinds, days);
+    return days;
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<Set<FeedKind>>(
       stream: _enabled,
       builder: (context, enabled) {
-        final tabs = _tabsFor(enabled.data);
+        final feeds = enabled.data ?? FeedKind.values.toSet();
+        final tabs = _tabsFor(feeds);
         _followTabs(tabs);
-        final kind = _tab.kind;
         return StreamBuilder<List<LocalDay>>(
-          stream: kind == null ? null : _days[kind],
+          stream: _daysOf(_tab, _tab.kindsIn(feeds)),
           initialData: const <LocalDay>[],
           builder: (context, snapshot) =>
-              _scaffold(tabs, snapshot.data ?? const <LocalDay>[]),
+              _scaffold(tabs, feeds, snapshot.data ?? const <LocalDay>[]),
         );
       },
     );
   }
 
-  Widget _scaffold(List<FeedTab> tabs, List<LocalDay> stored) {
+  Widget _scaffold(
+    List<FeedTab> tabs,
+    Set<FeedKind> feeds,
+    List<LocalDay> stored,
+  ) {
     final today = localDayOf(DateTime.now());
     final days = daysInWindow(stored, today, _keepDays);
     final day = shownDay(days, _picked, today);
@@ -190,7 +204,7 @@ class _FeedPageState extends State<FeedPage> {
             icon: const Icon(Icons.search),
             onPressed: _openSearch,
           ),
-          if (_tab.kind != null)
+          if (_tab.isFeed)
             DayMenu(
               days: days,
               selected: day,
@@ -259,18 +273,22 @@ class _FeedPageState extends State<FeedPage> {
               physics: const BouncingScrollPhysics(),
               itemCount: tabs.length,
               onPageChanged: _pageChanged,
-              itemBuilder: (context, index) => _hideRead == null
-                  ? const SizedBox.shrink()
-                  : _FeedPane(
-                      services: _services,
-                      kind: tabs[index].kind,
-                      days: _days[tabs[index].kind],
-                      picked: _picked,
-                      keepDays: _keepDays,
-                      hideRead: _hideRead ?? false,
-                      onRefresh: _refresh,
-                      onShowRead: _showRead,
-                    ),
+              itemBuilder: (context, index) {
+                final kinds = tabs[index].kindsIn(feeds);
+                return _hideRead == null
+                    ? const SizedBox.shrink()
+                    : _FeedPane(
+                        services: _services,
+                        kinds: kinds,
+                        days: _daysOf(tabs[index], kinds),
+                        showSite: _showSite,
+                        picked: _picked,
+                        keepDays: _keepDays,
+                        hideRead: _hideRead ?? false,
+                        onRefresh: _refresh,
+                        onShowRead: _showRead,
+                      );
+              },
             ),
           ),
         ],
@@ -278,22 +296,19 @@ class _FeedPageState extends State<FeedPage> {
     );
   }
 
-  List<FeedTab> _tabsFor(Set<FeedKind>? enabled) {
-    final kinds = enabled == null || enabled.isEmpty
-        ? FeedKind.values
-        : [
-            for (final kind in FeedKind.values)
-              if (enabled.contains(kind) || FeedTab.of(kind) == _tab) kind,
-          ];
-    return [for (final kind in kinds) FeedTab.of(kind), FeedTab.saved];
-  }
+  /// The open tab stays while its feed is being turned off.
+  List<FeedTab> _tabsFor(Set<FeedKind> feeds) => [
+    for (final tab in FeedTab.values)
+      if (!tab.isFeed || tab == _tab || tab.kinds.any(feeds.contains)) tab,
+  ];
 }
 
 class _FeedPane extends StatelessWidget {
   const _FeedPane({
     required this.services,
-    required this.kind,
+    required this.kinds,
     required this.days,
+    required this.showSite,
     required this.picked,
     required this.keepDays,
     required this.hideRead,
@@ -302,7 +317,8 @@ class _FeedPane extends StatelessWidget {
   });
 
   final AppServices services;
-  final FeedKind? kind;
+  final List<FeedKind> kinds;
+  final bool showSite;
   final Stream<List<LocalDay>>? days;
   final LocalDay? picked;
   final int keepDays;
@@ -316,7 +332,8 @@ class _FeedPane extends StatelessWidget {
     if (days == null) {
       return FeedList(
         services: services,
-        kind: null,
+        kinds: const [],
+        showSite: showSite,
         day: null,
         storeEmpty: false,
         hideRead: false,
@@ -331,7 +348,8 @@ class _FeedPane extends StatelessWidget {
         final today = localDayOf(DateTime.now());
         return FeedList(
           services: services,
-          kind: kind,
+          kinds: kinds,
+          showSite: showSite,
           day: shownDay(daysInWindow(stored, today, keepDays), picked, today),
           storeEmpty: stored.isEmpty,
           hideRead: hideRead,

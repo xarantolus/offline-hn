@@ -33,6 +33,8 @@ class ThreadHeader extends StatelessWidget {
     super.key,
     required this.title,
     required this.source,
+    required this.site,
+    this.elsewhere,
     required this.author,
     required this.points,
     required this.comments,
@@ -50,6 +52,12 @@ class ThreadHeader extends StatelessWidget {
 
   final String title;
   final String source;
+
+  /// Where the discussion is.
+  final String site;
+
+  /// The discussion of the same article on the other site.
+  final OtherDiscussion? elsewhere;
   final String? author;
   final int? points;
   final int comments;
@@ -129,6 +137,8 @@ class ThreadHeader extends StatelessWidget {
             children: [
               if (body != null) ...[body!, const SizedBox(height: Spacing.lg)],
               _ActionPanel(
+                site: site,
+                elsewhere: elsewhere,
                 copy: copy,
                 saved: saved,
                 offline: offline,
@@ -145,8 +155,12 @@ class ThreadHeader extends StatelessWidget {
   }
 }
 
+typedef OtherDiscussion = ({String site, int comments, VoidCallback open});
+
 class _ActionPanel extends StatelessWidget {
   const _ActionPanel({
+    required this.site,
+    required this.elsewhere,
     required this.copy,
     required this.saved,
     required this.offline,
@@ -163,10 +177,13 @@ class _ActionPanel extends StatelessWidget {
   final VoidCallback? onOpenDiscussion;
   final VoidCallback? onToggleSaved;
   final VoidCallback? onShare;
+  final String site;
+  final OtherDiscussion? elsewhere;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final elsewhere = this.elsewhere;
     final hasCopy = copy.state == CopyState.saved;
     final hasLink = copy.state != CopyState.noLink;
     final detail = !hasCopy && offline
@@ -202,7 +219,7 @@ class _ActionPanel extends StatelessWidget {
               child: FilledButton.tonalIcon(
                 onPressed: onOpenDiscussion,
                 icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Open on Hacker News'),
+                label: Text('Open on $site'),
               ),
             ),
             const SizedBox(width: Spacing.xs),
@@ -225,6 +242,15 @@ class _ActionPanel extends StatelessWidget {
             ),
           ],
         ),
+        if (elsewhere != null)
+          TextButton.icon(
+            onPressed: elsewhere.open,
+            icon: const Icon(Icons.forum_outlined, size: 18),
+            label: Text(
+              'Also on ${elsewhere.site} · '
+              '${pluralize(elsewhere.comments, 'comment')}',
+            ),
+          ),
         const SizedBox(height: Spacing.xs),
         const Hairline(),
       ],

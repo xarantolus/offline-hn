@@ -1,4 +1,5 @@
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 
 const recentlyOpenedGrace = Duration(hours: 1);
@@ -13,7 +14,7 @@ class PageCandidate {
     this.lastOpenedAt,
   });
 
-  final int storyId;
+  final StoryId storyId;
   final int bytes;
   final DateTime capturedAt;
   final bool saved;
@@ -23,7 +24,7 @@ class PageCandidate {
 /// Oldest captures go first until the total fits. Saved pages and pages
 /// opened within the last hour still count towards the total but are never
 /// chosen.
-List<int> pagesToPrune(
+List<StoryId> pagesToPrune(
   List<PageCandidate> pages, {
   required int budgetBytes,
   required DateTime now,
@@ -36,7 +37,7 @@ List<int> pagesToPrune(
       pages.where((page) => !page.saved && !_openedRecently(page, now)).toList()
         ..sort((a, b) => a.capturedAt.compareTo(b.capturedAt));
 
-  final chosen = <int>[];
+  final chosen = <StoryId>[];
   for (final page in evictable) {
     if (total <= budgetBytes) break;
     chosen.add(page.storyId);
@@ -118,7 +119,7 @@ class TextCandidate {
     this.threadOpenedAt,
   });
 
-  final int storyId;
+  final StoryId storyId;
   final DateTime lastSeen;
   final bool saved;
   final DateTime? pageOpenedAt;
@@ -130,10 +131,10 @@ class TextCandidate {
 /// saved copies, unless bookmarked, still on a feed's newest ranking or opened
 /// since the window start. A discussion saved as a link stays while any story
 /// linking to it ([linkedFrom], by the linked story) stays.
-List<int> storiesToPrune(
+List<StoryId> storiesToPrune(
   List<TextCandidate> stories, {
   required DateTime keepFrom,
-  Map<int, Set<int>> linkedFrom = const {},
+  Map<StoryId, Set<StoryId>> linkedFrom = const {},
 }) {
   final expired = {
     for (final story in stories)
@@ -172,12 +173,12 @@ class ThreadStateCandidate {
     required this.saved,
   });
 
-  final int storyId;
+  final StoryId storyId;
   final DateTime lastOpenedAt;
   final bool saved;
 }
 
-List<int> threadStatesToPrune(
+List<StoryId> threadStatesToPrune(
   List<ThreadStateCandidate> states, {
   required DateTime now,
 }) => [

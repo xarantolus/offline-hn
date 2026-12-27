@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/prune_service.dart';
 import 'package:path/path.dart' as p;
@@ -18,8 +19,8 @@ class PageFiles implements StoredFiles {
   static Future<PageFiles> locate() async =>
       PageFiles(await getApplicationSupportDirectory());
 
-  String relativePathFor(int storyId, PageKind kind) =>
-      '$directoryName/$storyId.${kind == PageKind.pdf ? 'pdf' : 'mhtml'}';
+  String relativePathFor(StoryId storyId, PageKind kind) =>
+      '$directoryName/${storyId.stored}.${kind == PageKind.pdf ? 'pdf' : 'mhtml'}';
 
   String relativeLinkPathFor(int linkId, PageKind kind) =>
       '$directoryName/$linkDirectoryName/$linkId.${kind == PageKind.pdf ? 'pdf' : 'mhtml'}';

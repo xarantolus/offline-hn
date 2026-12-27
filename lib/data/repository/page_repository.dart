@@ -1,5 +1,8 @@
 import 'package:drift/drift.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/db/same_article.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 
 class PageUsage {
@@ -14,9 +17,26 @@ class PageRepository {
 
   final AppDatabase _db;
 
-  Stream<PageCopyRow?> watch(int storyId) => (_db.select(
-    _db.pageCopies,
-  )..where((p) => p.storyId.equals(storyId))).watchSingleOrNull();
+  /// The story's copy. An article posted on both sites is saved once, so when
+  /// this story has none the other post's is given.
+  Stream<PageCopyRow?> watch(StoryId storyId) => _db
+      .customSelect('SELECT 1 AS n', readsFrom: {_db.pageCopies, _db.stories})
+      .watch()
+      .asyncMap((_) => _copyOf(storyId))
+      .distinct();
+
+  Future<PageCopyRow?> _copyOf(StoryId storyId) async {
+    final own = (await forStories([storyId]))[storyId];
+    if (FeedEntry.isUsable(own)) return own;
+    final story = await (_db.select(
+      _db.stories,
+    )..where((s) => s.id.equalsValue(storyId))).getSingleOrNull();
+    if (story == null) return own;
+    final elsewhere = await sameArticleElsewhere(_db, story);
+    if (elsewhere == null) return own;
+    final copy = (await forStories([elsewhere.id]))[elsewhere.id];
+    return FeedEntry.isUsable(copy) ? copy : own;
+  }
 
   /// Articles and linked pages together: both count against the budget.
   Stream<PageUsage> watchUsage() => _db
@@ -44,7 +64,7 @@ class PageRepository {
       );
 
   Future<void> recordCaptured({
-    required int storyId,
+    required StoryId storyId,
     required PageKind kind,
     required String relativePath,
     required int bytes,
@@ -62,7 +82,7 @@ class PageRepository {
   );
 
   Future<void> recordTooLarge({
-    required int storyId,
+    required StoryId storyId,
     required PageKind kind,
     required DateTime now,
   }) => _upsert(
@@ -78,7 +98,7 @@ class PageRepository {
   );
 
   Future<void> recordFailed({
-    required int storyId,
+    required StoryId storyId,
     required PageKind kind,
     required String error,
     required DateTime now,
@@ -94,14 +114,14 @@ class PageRepository {
     ),
   );
 
-  Future<void> markOpened(int storyId, DateTime now) =>
-      (_db.update(_db.pageCopies)..where((p) => p.storyId.equals(storyId)))
+  Future<void> markOpened(StoryId storyId, DateTime now) =>
+      (_db.update(_db.pageCopies)..where((p) => p.storyId.equalsValue(storyId)))
           .write(PageCopiesCompanion(lastOpenedAt: Value(now)));
 
-  Future<Map<int, PageCopyRow>> forStories(Iterable<int> ids) async {
+  Future<Map<StoryId, PageCopyRow>> forStories(Iterable<StoryId> ids) async {
     final rows = await (_db.select(
       _db.pageCopies,
-    )..where((p) => p.storyId.isIn(ids.toList()))).get();
+    )..where((p) => p.storyId.isInValues(ids.toList()))).get();
     return {for (final row in rows) row.storyId: row};
   }
 

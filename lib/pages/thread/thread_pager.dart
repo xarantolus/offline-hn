@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:offline_hn/app_services.dart';
+import 'package:offline_hn/app_services_scope.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/pages/thread/thread_page.dart';
 
 /// The stories to page through and where to start, for a story that is open
 /// from a list. A story that is not in the list opens alone.
-({List<int> ids, int index}) pagerFor(List<int> ids, int storyId) {
+({List<StoryId> ids, int index}) pagerFor(List<StoryId> ids, StoryId storyId) {
   final index = ids.indexOf(storyId);
   return index < 0 ? (ids: [storyId], index: 0) : (ids: ids, index: index);
 }
@@ -15,10 +17,10 @@ import 'package:offline_hn/pages/thread/thread_page.dart';
 void openThread(
   BuildContext context,
   AppServices services, {
-  required int storyId,
-  required List<int> storyIds,
+  required StoryId storyId,
+  required List<StoryId> storyIds,
   bool openArticle = false,
-  ValueChanged<int>? onStoryChanged,
+  ValueChanged<StoryId>? onStoryChanged,
 }) {
   unawaited(services.stories.setRead(storyId, value: true));
   unawaited(
@@ -61,19 +63,19 @@ Route<void> _threadRoute(Widget page, {required bool instant}) {
 class ThreadPager extends StatefulWidget {
   ThreadPager({
     super.key,
-    required List<int> storyIds,
-    required int storyId,
+    required List<StoryId> storyIds,
+    required StoryId storyId,
     this.openArticle = false,
     this.focusCommentId,
     this.onStoryChanged,
   }) : _start = pagerFor(storyIds, storyId);
 
-  final ({List<int> ids, int index}) _start;
+  final ({List<StoryId> ids, int index}) _start;
   final bool openArticle;
-  final int? focusCommentId;
+  final CommentId? focusCommentId;
 
   /// Told the story the pager has settled on, each time it changes.
-  final ValueChanged<int>? onStoryChanged;
+  final ValueChanged<StoryId>? onStoryChanged;
 
   @override
   State<ThreadPager> createState() => _ThreadPagerState();
@@ -85,11 +87,23 @@ class _ThreadPagerState extends State<ThreadPager> {
   );
   late int _current = widget._start.index;
   late bool _articlePending = widget.openArticle;
-  final _pages = <int, GlobalKey<ThreadPageState>>{};
-  final _refreshing = <int>{};
+  // By place as well: a story and its other discussion can both be in the
+  // list a thread was opened from.
+  final _pages = <(int, StoryId), GlobalKey<ThreadPageState>>{};
+  final _refreshing = <StoryId>{};
 
-  Future<void> _refresh(int storyId) async {
-    final page = _pages[storyId]?.currentState;
+  /// The discussion on the other site, for the places switched over to it.
+  final _switched = <int, StoryId>{};
+
+  StoryId _shownAt(int index) => _switched[index] ?? widget._start.ids[index];
+
+  void _switch(int index, StoryId other) {
+    unawaited(AppServicesScope.of(context).stories.setRead(other, value: true));
+    setState(() => _switched[index] = other);
+  }
+
+  Future<void> _refresh(StoryId storyId) async {
+    final page = _pages[(_current, storyId)]?.currentState;
     if (page == null || !_refreshing.add(storyId)) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() {});
@@ -102,7 +116,7 @@ class _ThreadPagerState extends State<ThreadPager> {
       ..showSnackBar(SnackBar(content: Text(said)));
   }
 
-  Widget _refreshButton(int storyId) {
+  Widget _refreshButton(StoryId storyId) {
     if (_refreshing.contains(storyId)) {
       // Built inside the app bar, so it takes the bar's icon colour.
       return Builder(
@@ -149,7 +163,7 @@ class _ThreadPagerState extends State<ThreadPager> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Comments'),
-        actions: [_refreshButton(ids[_current])],
+        actions: [_refreshButton(_shownAt(_current))],
       ),
       body: NotificationListener<ScrollEndNotification>(
         onNotification: _settled,
@@ -158,9 +172,11 @@ class _ThreadPagerState extends State<ThreadPager> {
           physics: const BouncingScrollPhysics(),
           itemCount: ids.length,
           itemBuilder: (context, index) => ThreadPage(
-            key: _pages.putIfAbsent(ids[index], GlobalKey.new),
-            storyId: ids[index],
-            focusCommentId: index == widget._start.index
+            key: _pages.putIfAbsent((index, _shownAt(index)), GlobalKey.new),
+            storyId: _shownAt(index),
+            onSwitch: (other) => _switch(index, other),
+            focusCommentId:
+                index == widget._start.index && !_switched.containsKey(index)
                 ? widget.focusCommentId
                 : null,
             active: index == _current,

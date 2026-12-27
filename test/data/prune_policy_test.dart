@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/prune_policy.dart';
+
+import '../ids.dart';
 
 final _now = DateTime.utc(2026, 10, 10, 12);
 
@@ -12,7 +15,7 @@ PageCandidate _page(
   bool saved = false,
   Duration? openedAgo,
 }) => PageCandidate(
-  storyId: id,
+  storyId: HnStoryId(id),
   bytes: bytes,
   capturedAt: _now.subtract(Duration(days: ageDays)),
   saved: saved,
@@ -27,7 +30,7 @@ TextCandidate _text(
   bool onSnapshot = false,
   int? threadOpenedDaysAgo,
 }) => TextCandidate(
-  storyId: id,
+  storyId: HnStoryId(id),
   lastSeen: _now.subtract(Duration(days: ageDays)),
   saved: saved,
   pageOpenedAt: pageOpenedDaysAgo == null
@@ -140,7 +143,7 @@ void main() {
         budgetBytes: 900,
         now: _now,
       );
-      expect(chosen, [2]);
+      expect(numbersOf(chosen), [2]);
     });
 
     test('keeps going until under budget', () {
@@ -153,7 +156,7 @@ void main() {
         budgetBytes: 500,
         now: _now,
       );
-      expect(chosen, [2, 3]);
+      expect(numbersOf(chosen), [2, 3]);
     });
 
     test(
@@ -164,7 +167,7 @@ void main() {
           budgetBytes: 100,
           now: _now,
         );
-        expect(chosen, [2]);
+        expect(numbersOf(chosen), [2]);
       },
     );
 
@@ -179,7 +182,7 @@ void main() {
           budgetBytes: 400,
           now: _now,
         );
-        expect(chosen, [2]);
+        expect(numbersOf(chosen), [2]);
       },
     );
 
@@ -189,13 +192,14 @@ void main() {
         budgetBytes: 1000,
         now: _now,
       );
-      expect(chosen, [2]);
+      expect(numbersOf(chosen), [2]);
     });
   });
 
   group('text', () {
-    List<int> prune(List<TextCandidate> c, {int days = 3}) =>
-        storiesToPrune(c, keepFrom: _now.subtract(Duration(days: days)));
+    List<int> prune(List<TextCandidate> c, {int days = 3}) => numbersOf(
+      storiesToPrune(c, keepFrom: _now.subtract(Duration(days: days))),
+    );
 
     test('old and unprotected goes, recent stays', () {
       expect(prune([_text(1, ageDays: 10), _text(2, ageDays: 2)]), [1]);
@@ -223,10 +227,15 @@ void main() {
 
     group('a discussion saved as a link', () {
       List<int> prune(List<TextCandidate> c, Map<int, Set<int>> linkedFrom) =>
-          storiesToPrune(
-            c,
-            keepFrom: _now.subtract(const Duration(days: 3)),
-            linkedFrom: linkedFrom,
+          numbersOf(
+            storiesToPrune(
+              c,
+              keepFrom: _now.subtract(const Duration(days: 3)),
+              linkedFrom: {
+                for (final MapEntry(:key, :value) in linkedFrom.entries)
+                  HnStoryId(key): hnStories(value).toSet(),
+              },
+            ),
           );
 
       test('stays while a story linking to it stays', () {
@@ -276,22 +285,22 @@ void main() {
     test('kept for 30 days from last open, saved ones kept regardless', () {
       final chosen = threadStatesToPrune([
         ThreadStateCandidate(
-          storyId: 1,
+          storyId: const HnStoryId(1),
           lastOpenedAt: _now.subtract(const Duration(days: 29)),
           saved: false,
         ),
         ThreadStateCandidate(
-          storyId: 2,
+          storyId: const HnStoryId(2),
           lastOpenedAt: _now.subtract(const Duration(days: 31)),
           saved: false,
         ),
         ThreadStateCandidate(
-          storyId: 3,
+          storyId: const HnStoryId(3),
           lastOpenedAt: _now.subtract(const Duration(days: 90)),
           saved: true,
         ),
       ], now: _now);
-      expect(chosen, [2]);
+      expect(numbersOf(chosen), [2]);
     });
   });
 
@@ -304,10 +313,10 @@ void main() {
 
     test('old fetches go but each feed keeps its newest', () {
       final chosen = snapshotFetchesToPrune([
-        fetch(1, FeedKind.top, 9),
-        fetch(2, FeedKind.top, 8),
-        fetch(3, FeedKind.top, 1),
-        fetch(4, FeedKind.ask, 20),
+        fetch(1, HnFeed.top, 9),
+        fetch(2, HnFeed.top, 8),
+        fetch(3, HnFeed.top, 1),
+        fetch(4, HnFeed.ask, 20),
       ], keepFrom: _now.subtract(const Duration(days: 3)));
       expect(chosen, [1, 2]);
     });

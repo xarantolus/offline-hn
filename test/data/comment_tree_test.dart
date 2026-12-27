@@ -2,12 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/api/algolia_json.dart';
 import 'package:offline_hn/data/api/models.dart';
 import 'package:offline_hn/data/model/comment_tree.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/thread_view.dart';
 
+import '../ids.dart';
 import 'fixtures.dart';
 
 RemoteComment _c(int id, [List<RemoteComment> children = const []]) =>
-    RemoteComment(id: id, children: children);
+    RemoteComment(id: HnCommentId(id), children: children);
 
 void main() {
   group('flattenComments', () {
@@ -19,13 +21,13 @@ void main() {
         ]),
         _c(5),
       ]);
-      expect(flat.map((f) => f.comment.id), [1, 2, 3, 4, 5]);
+      expect(flat.map((f) => f.comment.id.number), [1, 2, 3, 4, 5]);
       expect(flat.map((f) => f.depth), [0, 1, 2, 1, 0]);
       expect(flat.map((f) => f.position), [0, 1, 2, 3, 4]);
     });
 
     test('flattening the recorded tree keeps every comment once', () {
-      final thread = parseThread(fixture('algolia_item.json'))!;
+      final thread = parseItem(fixture('algolia_item.json'))! as RemoteThread;
       final flat = flattenComments(thread.comments);
       expect(flat.length, thread.story.commentCount);
       expect(flat.map((f) => f.comment.id).toSet().length, flat.length);
@@ -47,10 +49,10 @@ void main() {
 
     List<int> visible(Set<int> collapsed) => visibleEntries(
       flat,
-      collapsed: collapsed,
+      collapsed: hnComments(collapsed),
       idOf: (f) => f.comment.id,
       depthOf: (f) => f.depth,
-    ).map((f) => f.comment.id).toList();
+    ).map((f) => f.comment.id.number).toList();
 
     test('nothing collapsed shows everything', () {
       expect(visible({}), [1, 2, 3, 4, 5, 6]);
@@ -72,8 +74,14 @@ void main() {
 
   group('collapsedAbove', () {
     const parents = {1: null, 2: 1, 3: 2, 4: 1};
-    Set<int> above(int id, Set<int> collapsed) =>
-        collapsedAbove(id, collapsed, parentOf: (id) => parents[id]);
+    Set<int> above(int id, Set<int> collapsed) => collapsedAbove(
+      HnCommentId(id),
+      hnComments(collapsed),
+      parentOf: (id) => switch (parents[id.number]) {
+        final parent? => HnCommentId(parent),
+        null => null,
+      },
+    ).map((id) => id.number).toSet();
 
     test('names every collapsed ancestor, not the comment itself', () {
       expect(above(3, {1, 2, 3}), {1, 2});
@@ -96,10 +104,10 @@ void main() {
       expect(
         visibleEntries(
           flat,
-          collapsed: collapsed,
+          collapsed: hnComments(collapsed),
           idOf: (f) => f.comment.id,
           depthOf: (f) => f.depth,
-        ).map((f) => f.comment.id),
+        ).map((f) => f.comment.id.number),
         contains(3),
       );
     });
@@ -126,50 +134,58 @@ void main() {
   });
 
   group('orderTopLevel', () {
-    RemoteComment root(int id) => RemoteComment(id: id);
+    RemoteComment root(int id) => RemoteComment(id: HnCommentId(id));
 
     test('follows HN order and keeps replies with their comment', () {
       final ordered = orderTopLevel(
         [
-          RemoteComment(id: 1, children: [root(10)]),
+          RemoteComment(id: const HnCommentId(1), children: [root(10)]),
           root(2),
           root(3),
         ],
-        [3, 1, 2],
+        [const HnCommentId(3), const HnCommentId(1), const HnCommentId(2)],
       );
-      expect([for (final c in ordered) c.id], [3, 1, 2]);
-      expect(ordered[1].children.single.id, 10);
+      expect([for (final c in ordered) c.id.number], [3, 1, 2]);
+      expect(ordered[1].children.single.id.number, 10);
     });
 
     test('comments HN does not list follow in their own order', () {
       final ordered = orderTopLevel(
         [root(1), root(2), root(3), root(4)],
-        [3, 1],
+        [const HnCommentId(3), const HnCommentId(1)],
       );
-      expect([for (final c in ordered) c.id], [3, 1, 2, 4]);
+      expect([for (final c in ordered) c.id.number], [3, 1, 2, 4]);
     });
 
     test('without a ranking the order is untouched', () {
       final ordered = orderTopLevel([root(5), root(4)], const []);
-      expect([for (final c in ordered) c.id], [5, 4]);
+      expect([for (final c in ordered) c.id.number], [5, 4]);
     });
 
     test('ids HN lists that are gone are ignored', () {
-      final ordered = orderTopLevel([root(1), root(2)], [9, 2, 8, 1]);
-      expect([for (final c in ordered) c.id], [2, 1]);
+      final ordered = orderTopLevel(
+        [root(1), root(2)],
+        [
+          const HnCommentId(9),
+          const HnCommentId(2),
+          const HnCommentId(8),
+          const HnCommentId(1),
+        ],
+      );
+      expect([for (final c in ordered) c.id.number], [2, 1]);
     });
 
     test('the flattened position is the HN rank', () {
       final flat = flattenComments(
         orderTopLevel(
           [
-            RemoteComment(id: 1, children: [root(10)]),
+            RemoteComment(id: const HnCommentId(1), children: [root(10)]),
             root(2),
           ],
-          [2, 1],
+          [const HnCommentId(2), const HnCommentId(1)],
         ),
       );
-      expect([for (final f in flat) f.comment.id], [2, 1, 10]);
+      expect([for (final f in flat) f.comment.id.number], [2, 1, 10]);
       expect([for (final f in flat) f.position], [0, 1, 2]);
     });
   });

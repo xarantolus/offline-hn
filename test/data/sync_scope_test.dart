@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/policy/run_policy.dart';
 import 'package:offline_hn/data/policy/sync_scope.dart';
+
+import '../ids.dart';
 
 final _now = DateTime.utc(2026, 10, 10, 12);
 
@@ -12,7 +15,7 @@ ThreadCandidate _thread(
   bool saved = false,
   DateTime? posted,
 }) => ThreadCandidate(
-  storyId: id,
+  storyId: HnStoryId(id),
   saved: saved,
   commentsFetchedAt: fetched,
   lastOpenedAt: opened,
@@ -24,11 +27,13 @@ final _longAgo = _now.subtract(const Duration(days: 500));
 void main() {
   test('feeds are merged by rank without repeats', () {
     expect(
-      interleavedByRank({
-        FeedKind.top: [1, 2, 3],
-        FeedKind.best: [2, 4],
-        FeedKind.ask: [5],
-      }),
+      numbersOf(
+        interleavedByRank({
+          HnFeed.top: hnStories([1, 2, 3]),
+          HnFeed.best: hnStories([2, 4]),
+          HnFeed.ask: hnStories([5]),
+        }),
+      ),
       [1, 2, 5, 4, 3],
     );
   });
@@ -37,7 +42,11 @@ void main() {
     'opened threads come first, newest first, then saved, then the feeds',
     () {
       final order = selectCommentTargets(
-        feedOrder: [10, 11, 12],
+        feedOrder: [
+          const HnStoryId(10),
+          const HnStoryId(11),
+          const HnStoryId(12),
+        ],
         stored: [
           _thread(10),
           _thread(20, opened: _now.subtract(const Duration(days: 2))),
@@ -52,13 +61,13 @@ void main() {
         now: _now,
         keepFrom: _longAgo,
       );
-      expect(order, [21, 20, 30, 10, 11, 12]);
+      expect(numbersOf(order), [21, 20, 30, 10, 11, 12]);
     },
   );
 
   test('a thread opened before the keep window is not refreshed for that', () {
     final order = selectCommentTargets(
-      feedOrder: [1],
+      feedOrder: [const HnStoryId(1)],
       stored: [
         _thread(1),
         _thread(2, opened: _now.subtract(const Duration(days: 3))),
@@ -67,13 +76,13 @@ void main() {
       now: _now,
       keepFrom: _now.subtract(const Duration(days: 1)),
     );
-    expect(order, [3, 1]);
+    expect(numbersOf(order), [3, 1]);
   });
 
   test('a young stored thread off every feed comes after the feeds', () {
     final fetched = _now.subtract(const Duration(days: 1));
     final order = selectCommentTargets(
-      feedOrder: [1],
+      feedOrder: [const HnStoryId(1)],
       stored: [
         _thread(1),
         _thread(
@@ -90,12 +99,12 @@ void main() {
       now: _now,
       keepFrom: _longAgo,
     );
-    expect(order, [1, 3, 2]);
+    expect(numbersOf(order), [1, 3, 2]);
   });
 
   test('an older stored thread off every feed is left alone', () {
     final order = selectCommentTargets(
-      feedOrder: [1],
+      feedOrder: [const HnStoryId(1)],
       stored: [
         _thread(1),
         _thread(
@@ -107,12 +116,12 @@ void main() {
       now: _now,
       keepFrom: _longAgo,
     );
-    expect(order, [1]);
+    expect(numbersOf(order), [1]);
   });
 
   test('a thread fetched a moment ago is not fetched again', () {
     final order = selectCommentTargets(
-      feedOrder: [1, 2],
+      feedOrder: [const HnStoryId(1), const HnStoryId(2)],
       stored: [
         _thread(1, fetched: _now.subtract(const Duration(minutes: 5))),
         _thread(2, fetched: _now.subtract(const Duration(hours: 1))),
@@ -120,17 +129,17 @@ void main() {
       now: _now,
       keepFrom: _longAgo,
     );
-    expect(order, [2]);
+    expect(numbersOf(order), [2]);
   });
 
   test('a fetch time in the future does not count as fresh', () {
     final order = selectCommentTargets(
-      feedOrder: [1],
+      feedOrder: [const HnStoryId(1)],
       stored: [_thread(1, fetched: _now.add(const Duration(hours: 1)))],
       now: _now,
       keepFrom: _longAgo,
     );
-    expect(order, [1]);
+    expect(numbersOf(order), [1]);
   });
 
   group('a run that went quiet', () {
@@ -153,11 +162,13 @@ void main() {
   });
 
   group('saved threads', () {
-    List<int> targets(List<ThreadCandidate> stored) => selectCommentTargets(
-      feedOrder: const [],
-      stored: stored,
-      now: _now,
-      keepFrom: _longAgo,
+    List<int> targets(List<ThreadCandidate> stored) => numbersOf(
+      selectCommentTargets(
+        feedOrder: const [],
+        stored: stored,
+        now: _now,
+        keepFrom: _longAgo,
+      ),
     );
     final old = _now.subtract(const Duration(days: 400));
     final fetched = _now.subtract(const Duration(hours: 5));
@@ -202,7 +213,7 @@ void main() {
   group('light refresh targets', () {
     ThreadCandidate stored(int id, {int? count, DateTime? fetched}) =>
         ThreadCandidate(
-          storyId: id,
+          storyId: HnStoryId(id),
           saved: false,
           commentCount: count,
           commentsFetchedAt: fetched,
@@ -210,11 +221,13 @@ void main() {
     final fetched = _now.subtract(const Duration(hours: 2));
 
     List<int> pick(List<ThreadCandidate> before, List<ThreadCandidate> after) =>
-        selectChangedThreads(
-          feedOrder: [1, 2, 3, 4],
-          before: before,
-          after: after,
-          now: _now,
+        numbersOf(
+          selectChangedThreads(
+            feedOrder: hnStories([1, 2, 3, 4]),
+            before: before,
+            after: after,
+            now: _now,
+          ),
         );
 
     test('a changed comment count is fetched, an unchanged one is not', () {

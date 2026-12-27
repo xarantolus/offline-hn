@@ -1,19 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:offline_hn/comments/comment_parser.dart';
-import 'package:offline_hn/data/api/hn_reader.dart';
-import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/api/story_reader.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 import 'package:offline_hn/data/policy/capture_scope.dart';
+import 'package:offline_hn/data/policy/keep_window.dart';
 import 'package:offline_hn/data/policy/link_scope.dart';
 import 'package:offline_hn/data/policy/network_policy.dart';
 import 'package:offline_hn/data/policy/publish_policy.dart';
-import 'package:offline_hn/data/policy/keep_window.dart';
 import 'package:offline_hn/data/policy/sync_scope.dart';
 import 'package:offline_hn/data/prune_service.dart';
 import 'package:offline_hn/data/repository/link_repository.dart';
@@ -24,8 +25,8 @@ import 'package:offline_hn/data/repository/sync_repository.dart';
 import 'package:offline_hn/sync/connection_probe.dart';
 import 'package:offline_hn/sync/filter_list_sync.dart';
 import 'package:offline_hn/sync/page_files.dart';
-import 'package:offline_hn/sync/power_saver.dart';
 import 'package:offline_hn/sync/page_saver.dart';
+import 'package:offline_hn/sync/power_saver.dart';
 import 'package:offline_hn/sync/run_budget.dart';
 import 'package:offline_hn/sync/sync_notifier.dart';
 import 'package:offline_hn/sync/thread_fetcher.dart';
@@ -124,7 +125,8 @@ class SyncRunner {
   }) : _clock = clock ?? DateTime.now,
        _threads = ThreadFetcher(_source, _stories);
 
-  static const _rankingWorstCase = Duration(seconds: 30);
+  // Two pages of Lobsters, each with its own time limit, and a pause.
+  static const _rankingWorstCase = Duration(seconds: 40);
   static const _metadataWorstCase = Duration(seconds: 90);
   static const _commentWorstCase = ThreadFetcher.worstCase;
   static const _pageWorstCase = Duration(minutes: 3);
@@ -143,7 +145,7 @@ class SyncRunner {
   final PageRepository _pages;
   final LinkRepository _links;
   final SettingsStore _settings;
-  final HnReader _source;
+  final StoryReader _source;
   final ConnectionProbe _probe;
   final PowerSaver _power;
   final StoryPageSaver _saver;
@@ -302,7 +304,7 @@ class SyncRunner {
   }
 
   Future<void> _rank(_Context context) async {
-    final feeds = context.settings.enabledFeeds.toList();
+    final feeds = context.settings.feeds.toList();
     await _stories.discardStaged();
     final read = await Future.wait([
       for (final kind in feeds) _recordRanking(kind),
@@ -331,10 +333,10 @@ class SyncRunner {
   Future<Map<FeedKind, List<RankedStory>>> _rankings(
     AppSettings settings, {
     bool staged = false,
-  }) => _stories.latestRankings(settings.enabledFeeds, staged: staged);
+  }) => _stories.latestRankings(settings.feeds, staged: staged);
 
   Future<void> _publishReady(_Context context) async {
-    final waiting = context.settings.enabledFeeds.where(
+    final waiting = context.settings.feeds.where(
       (kind) => !context.published.contains(kind),
     );
     if (waiting.isEmpty) return;
@@ -344,7 +346,7 @@ class SyncRunner {
         for (final entry in rankings.entries)
           entry.key: [for (final story in entry.value) story.id],
       },
-      threads: await _syncs.itemStatuses(context.run.id, SyncItemKind.comments),
+      threads: await _syncs.threadStatuses(context.run.id),
     );
     for (final kind in ready) {
       await _stories.publishRanking(kind);
@@ -352,7 +354,7 @@ class SyncRunner {
     }
   }
 
-  List<int> _idsByRank(Map<FeedKind, List<RankedStory>> rankings) =>
+  List<StoryId> _idsByRank(Map<FeedKind, List<RankedStory>> rankings) =>
       interleavedByRank({
         for (final entry in rankings.entries)
           entry.key: [for (final story in entry.value) story.id],
@@ -360,9 +362,13 @@ class SyncRunner {
 
   Future<SyncResult?> _metadata(_Context context) async {
     final ids = _idsByRank(await _rankings(context.settings, staged: true));
+    // A batch holds one site's stories, so a site that is down does not take
+    // the other's with it.
+    final (:hackerNews, :lobsters) = _bySite(ids);
     final batches = [
-      for (var i = 0; i < ids.length; i += _searchBatch)
-        ids.sublist(i, (i + _searchBatch).clamp(0, ids.length)),
+      for (final own in [hackerNews, lobsters])
+        for (var i = 0; i < own.length; i += _searchBatch)
+          own.sublist(i, (i + _searchBatch).clamp(0, own.length)),
     ];
     var failed = 0;
     final stop = await _each(
@@ -415,19 +421,39 @@ class SyncRunner {
             now: _clock(),
             keepFrom: keepWindowStart(_clock(), context.settings.keepDays),
           );
-    await _syncs.enqueue(context.run.id, SyncItemKind.comments, targets);
+    await _syncs.enqueue(context.run.id, targets.map(ThreadTarget.new));
   }
 
+  /// The ids of each site apart, in the order given.
+  ({List<StoryId> hackerNews, List<StoryId> lobsters}) _bySite(
+    List<StoryId> ids,
+  ) => (
+    hackerNews: ids.whereType<HnStoryId>().toList(),
+    lobsters: ids.whereType<LobstersStoryId>().toList(),
+  );
+
   Future<SyncResult?> _comments(_Context context) async {
-    final pending = await _syncs.pendingStoryIds(
-      context.run.id,
-      SyncItemKind.comments,
-    );
+    final pending = await _syncs.pendingThreads(context.run.id);
     await _publishReady(context);
+    // Side by side: Lobsters is read slowly on purpose, and would hold up the
+    // rest in a shared queue.
+    final (:hackerNews, :lobsters) = _bySite(pending);
+    final results = await Future.wait([
+      _fetchThreads(context, hackerNews, parallel: _textParallel),
+      _fetchThreads(context, lobsters, parallel: 1),
+    ]);
+    return results.nonNulls.firstOrNull;
+  }
+
+  Future<SyncResult?> _fetchThreads(
+    _Context context,
+    List<StoryId> ids, {
+    required int parallel,
+  }) {
     return _each(
       context,
-      pending,
-      parallel: _textParallel,
+      ids,
+      parallel: parallel,
       worstCase: _commentWorstCase,
       work: (id) async {
         final closed = await _gate(context, pages: false);
@@ -435,8 +461,7 @@ class SyncRunner {
         final error = await _threads.refresh(id, _clock());
         await _syncs.markItem(
           context.run.id,
-          SyncItemKind.comments,
-          id,
+          ThreadTarget(id),
           error == null ? SyncItemStatus.done : SyncItemStatus.failed,
           _clock(),
           error: error,
@@ -483,12 +508,9 @@ class SyncRunner {
       },
       now: _clock(),
     );
-    await _syncs.enqueue(context.run.id, SyncItemKind.page, targets);
+    await _syncs.enqueue(context.run.id, targets.map(PageTarget.new));
 
-    final pending = await _syncs.pendingStoryIds(
-      context.run.id,
-      SyncItemKind.page,
-    );
+    final pending = await _syncs.pendingPages(context.run.id);
     final result = await _each(
       context,
       pending,
@@ -503,8 +525,7 @@ class SyncRunner {
         }
         await _syncs.markItem(
           context.run.id,
-          SyncItemKind.page,
-          id,
+          PageTarget(id),
           switch (outcome.status) {
             PageStatus.failed => SyncItemStatus.failed,
             PageStatus.tooLarge => SyncItemStatus.tooLarge,
@@ -521,8 +542,8 @@ class SyncRunner {
   }
 
   /// Pages linked from the text of every story and from the top comments of
-  /// the stories at the front of the feeds and of bookmarked ones. They come after every article, so they
-  /// never hold one up.
+  /// the stories at the front of the feeds and of bookmarked ones. They come
+  /// after every article, so they never hold one up.
   Future<SyncResult?> _saveLinks(_Context context) async {
     final gate = await _gate(context, pages: true);
     if (gate == SyncResult.paused) return gate;
@@ -558,14 +579,12 @@ class SyncRunner {
       for (final entry in plan.byStory.entries)
         entry.key: {for (final uri in entry.value) ?linkIds[linkKey(uri)]},
     });
-    await _syncs.enqueue(context.run.id, SyncItemKind.link, [
-      for (final uri in needed) ?linkIds[linkKey(uri)],
+    await _syncs.enqueue(context.run.id, [
+      for (final uri in needed)
+        if (linkIds[linkKey(uri)] case final id?) LinkTarget(id),
     ]);
 
-    final pending = await _syncs.pendingStoryIds(
-      context.run.id,
-      SyncItemKind.link,
-    );
+    final pending = await _syncs.pendingLinks(context.run.id);
     final result = await _each(
       context,
       pending,
@@ -580,8 +599,7 @@ class SyncRunner {
         }
         await _syncs.markItem(
           context.run.id,
-          SyncItemKind.link,
-          id,
+          LinkTarget(id),
           switch (outcome.status) {
             LinkStatus.failed => SyncItemStatus.failed,
             LinkStatus.tooLarge => SyncItemStatus.tooLarge,
@@ -604,8 +622,9 @@ class SyncRunner {
       if (link == null) {
         return const _LinkOutcome(LinkStatus.failed, error: 'unknown link');
       }
-      final itemId = hnItemId(Uri.parse(link.url));
-      if (itemId != null) return await _saveLinkedThread(link.id, itemId);
+      if (DiscussionLink.of(Uri.parse(link.url)) case final HnItemLink item) {
+        return await _saveLinkedThread(link.id, item);
+      }
       final saved = await _saver.saveLink(link, settings);
       final copy = await _links.byId(id);
       return switch (saved) {
@@ -630,7 +649,7 @@ class SyncRunner {
 
   /// A link to a Hacker News discussion is fetched as text instead of being
   /// captured, so it opens in the app.
-  Future<_LinkOutcome> _saveLinkedThread(int linkId, int itemId) async {
+  Future<_LinkOutcome> _saveLinkedThread(int linkId, HnItemLink item) async {
     Future<_LinkOutcome> failed(String error) async {
       await _links.recordFailed(
         id: linkId,
@@ -641,13 +660,10 @@ class SyncRunner {
       return _LinkOutcome(LinkStatus.failed, error: error, asThread: true);
     }
 
-    if (await _stories.locateItem(itemId) == null) {
-      var thread = await _source.thread(itemId).timeout(_commentWorstCase);
-      final story = thread?.containingStoryId;
-      if (thread != null && thread.story.type == ItemType.comment) {
-        if (story == null) return failed('comment of an unknown story');
-        thread = await _source.thread(story).timeout(_commentWorstCase);
-      }
+    if (await _stories.locate(item) == null) {
+      final thread = await _source
+          .linkedThread(item)
+          .timeout(_commentWorstCase);
       if (thread == null || thread.story.title == null) {
         return failed('not found');
       }
@@ -657,7 +673,7 @@ class SyncRunner {
     return const _LinkOutcome(LinkStatus.ok, asThread: true);
   }
 
-  Future<_PageOutcome> _savePage(int id, AppSettings settings) async {
+  Future<_PageOutcome> _savePage(StoryId id, AppSettings settings) async {
     try {
       final story = await _stories.story(id);
       if (story == null) {

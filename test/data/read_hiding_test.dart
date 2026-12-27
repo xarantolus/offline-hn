@@ -1,12 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/policy/read_hiding.dart';
-import 'package:offline_hn/data/repository/story_repository.dart';
+
+import '../ids.dart';
 
 FeedEntry _entry(int id, {bool read = false}) => FeedEntry(
   bestRank: id,
   story: StoryRow(
-    id: id,
+    searchKey: id,
+    id: HnStoryId(id),
     title: 'Story $id',
     commentCount: 0,
     type: 'story',
@@ -19,7 +23,7 @@ FeedEntry _entry(int id, {bool read = false}) => FeedEntry(
 );
 
 List<int> _ids(List<FeedEntry> entries) => [
-  for (final e in entries) e.story.id,
+  for (final e in entries) e.story.id.number,
 ];
 
 void main() {
@@ -29,14 +33,14 @@ void main() {
     final hiding = ReadHiding();
     hiding.update(list, enabled: false);
     final changed = hiding.update(list, enabled: true);
-    expect(changed.hidden, {1, 3});
+    expect(numbersOf(changed.hidden), {1, 3});
     expect(_ids(hiding.visible(list)), [2]);
   });
 
   test('turning it off shows everything again and says which came back', () {
     final hiding = ReadHiding(true)..update(list, enabled: true);
     final changed = hiding.update(list, enabled: false);
-    expect(changed.shown, {1, 3});
+    expect(numbersOf(changed.shown), {1, 3});
     expect(_ids(hiding.visible(list)), [1, 2, 3]);
   });
 

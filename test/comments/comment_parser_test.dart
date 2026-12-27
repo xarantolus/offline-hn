@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:offline_hn/comments/comment_block.dart';
 import 'package:offline_hn/comments/comment_parser.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 
 String _inline(Inline i) => switch (i) {
   TextRun(:final text, :final italic) => italic ? '_${text}_' : text,
-  LinkRun(:final label, :final itemId) =>
-    itemId == null ? '[$label]' : '[$label#$itemId]',
+  LinkRun(:final label, :final discussion) => switch (discussion) {
+    null => '[$label]',
+    HnItemLink(:final number) => '[$label#$number]',
+    LobstersStoryLink(:final story) => '[$label#$story]',
+    LobstersCommentLink(:final comment) => '[$label#$comment]',
+  },
 };
 
 List<String> _describe(List<CommentBlock> blocks) => [
@@ -103,46 +108,35 @@ void main() {
     );
   });
 
-  test('links to HN items carry the item id', () {
+  test('links to HN items carry the item number', () {
     final blocks = parseCommentHtml(
       '<a href="https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=41072330">'
       'https:&#x2F;&#x2F;news.ycombinator.com&#x2F;item?id=41072330</a>',
     );
-    expect(
-      ((blocks.single as Paragraph).inlines.single as LinkRun).itemId,
-      41072330,
-    );
+    final link = (blocks.single as Paragraph).inlines.single as LinkRun;
+    expect((link.discussion! as HnItemLink).number, 41072330);
   });
 
-  test('other news.ycombinator.com pages are ordinary links', () {
+  test('Markdown of Lobsters keeps lists, quotes and headings apart', () {
     expect(
-      hnItemId(Uri.parse('https://news.ycombinator.com/newsguidelines.html')),
-      isNull,
-    );
-    expect(
-      hnItemId(Uri.parse('https://news.ycombinator.com/item?id=abc')),
-      isNull,
-    );
-    expect(hnItemId(Uri.parse('https://example.com/item?id=5')), isNull);
-    expect(
-      hnItemId(Uri.parse('https://news.ycombinator.com/item?id=7&p=2')),
-      7,
-    );
-  });
-
-  test('a context link points at the comment in its fragment', () {
-    final context = Uri.parse(
-      'https://news.ycombinator.com/item?id=41072330#41073001',
-    );
-    expect(hnItemId(context), 41072330);
-    expect(hnCommentAnchor(context), 41073001);
-    expect(
-      hnCommentAnchor(Uri.parse('https://news.ycombinator.com/item?id=7')),
-      isNull,
-    );
-    expect(
-      hnCommentAnchor(Uri.parse('https://example.com/item?id=7#8')),
-      isNull,
+      _describe(
+        parseCommentHtml(
+          '<h2>Title</h2>\n<p>one</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n'
+          '<ol>\n<li>c</li>\n<li>d</li>\n</ol>\n'
+          '<blockquote>\n<p>said</p>\n</blockquote>\n'
+          '<pre><code>x = 1\n</code></pre>',
+        ),
+      ),
+      [
+        'P Title',
+        'P one',
+        'P • a',
+        'P • b',
+        'P 1. c',
+        'P 2. d',
+        'Q said',
+        'C x = 1',
+      ],
     );
   });
 

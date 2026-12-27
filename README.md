@@ -1,9 +1,10 @@
 # Offline HN
-Offline HN is an unofficial [Hacker News](https://news.ycombinator.com) reader for Android that downloads stories, comments and linked articles on Wi-Fi, so you can read them offline.
+Offline HN is an unofficial [Hacker News](https://news.ycombinator.com) and [Lobsters](https://lobste.rs) reader for Android that downloads stories, comments and linked articles on Wi-Fi, so you can read them offline.
 
 ### Features
 - Top, Best, Ask and Show feeds with search
-- Collapsible comment threads, sorted like on HN, oldest or newest first
+- Hacker News and Lobsters mixed in Top, or just one of them
+- Collapsible comment threads, sorted like on the site, oldest or newest first
 - Saved copies of linked articles (and links from top comments), with ads and cookie banners removed
 - Background updates, by default only on Wi-Fi and while charging
 - Swipe between feeds and stories, hide read stories
@@ -40,7 +41,7 @@ Alternatively, you can also scan this QR code:
 Alternatively, you can [download the APK file](https://github.com/xarantolus/offline-hn/releases/latest/download/app-release.apk) and install the app manually. You will not receive update notifications this way, but you can watch this repository to get notified of new releases.
 
 ### Where the data comes from
-- **Stories and comments:** the official [Hacker News API](https://github.com/HackerNews/API) and [HN Search by Algolia](https://hn.algolia.com/api). The app doesn't scrape news.ycombinator.com.
+- **Stories and comments:** the official [Hacker News API](https://github.com/HackerNews/API) and [HN Search by Algolia](https://hn.algolia.com/api). The app doesn't scrape news.ycombinator.com. Lobsters stories come from the JSON that [lobste.rs](https://lobste.rs) serves for its own pages, read slowly and only when something has changed.
 - **Linked articles:** loaded in a hidden WebView and saved as MHTML files.
 - **Filter lists:** downloaded from their maintainers and updated weekly, configurable in the settings.
 
@@ -80,4 +81,4 @@ Release builds are signed using `android/key.properties` or the `X_KEYSTORE_PATH
 ### License
 Offline HN is licensed under the [MIT License](LICENSE). It uses [adblock-rust](https://github.com/brave/adblock-rust), code from [brave-core](https://github.com/brave/brave-core) and [@duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent), all MPL-2.0. All licences are listed in the app under Settings → Open source licences.
 
-Offline HN is not affiliated with or endorsed by Y Combinator.
+Offline HN is not affiliated with or endorsed by Y Combinator or Lobsters.

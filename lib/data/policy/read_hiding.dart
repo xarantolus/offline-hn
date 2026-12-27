@@ -1,4 +1,5 @@
-import 'package:offline_hn/data/repository/story_repository.dart';
+import 'package:offline_hn/data/model/feed_entry.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 /// Which stories of a feed the "hide read stories" option keeps out of sight.
 ///
@@ -11,25 +12,25 @@ class ReadHiding {
   ReadHiding([this._enabled = false]);
 
   bool _enabled;
-  var _known = <int>{};
-  final _hidden = <int>{};
+  var _known = <StoryId>{};
+  final _hidden = <StoryId>{};
 
-  bool isHidden(int id) => _hidden.contains(id);
+  bool isHidden(StoryId id) => _hidden.contains(id);
 
   /// Takes the list as it is now and returns the ids whose visibility
   /// changed because of the option itself, not because of new stories.
-  ({Set<int> hidden, Set<int> shown}) update(
+  ({Set<StoryId> hidden, Set<StoryId> shown}) update(
     List<FeedEntry> entries, {
     required bool enabled,
   }) {
     final ids = {for (final e in entries) e.story.id};
-    final hidden = <int>{};
-    final shown = <int>{};
+    final hidden = <StoryId>{};
+    final shown = <StoryId>{};
     if (enabled != _enabled) {
       _enabled = enabled;
       if (enabled) {
         for (final e in entries) {
-          if (e.story.read && _hidden.add(e.story.id)) hidden.add(e.story.id);
+          if (e.read && _hidden.add(e.story.id)) hidden.add(e.story.id);
         }
       } else {
         shown.addAll(_hidden.intersection(ids));
@@ -37,7 +38,7 @@ class ReadHiding {
       }
     } else if (enabled) {
       for (final e in entries) {
-        if (e.story.read && !_known.contains(e.story.id)) {
+        if (e.read && !_known.contains(e.story.id)) {
           _hidden.add(e.story.id);
         }
       }

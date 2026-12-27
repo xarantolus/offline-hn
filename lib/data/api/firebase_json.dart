@@ -1,6 +1,7 @@
 import 'package:json_annotation/json_annotation.dart';
 import 'package:offline_hn/data/api/lenient.dart';
 import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 
 part 'firebase_json.g.dart';
 
@@ -16,7 +17,6 @@ class FirebaseItem {
     this.descendants,
     this.time,
     this.text,
-    this.parent,
     this.kids = const [],
     this.dead = false,
     this.deleted = false,
@@ -43,8 +43,6 @@ class FirebaseItem {
   final DateTime? time;
   @JsonKey(fromJson: lenientString)
   final String? text;
-  @JsonKey(fromJson: lenientInt)
-  final int? parent;
   @JsonKey(fromJson: lenientIds)
   final List<int> kids;
   @JsonKey(fromJson: lenientBool)
@@ -56,7 +54,7 @@ class FirebaseItem {
     final id = this.id;
     if (id == null || dead || deleted) return null;
     return RemoteStory(
-      id: id,
+      id: HnStoryId(id),
       title: title,
       url: url,
       by: by,
@@ -65,7 +63,7 @@ class FirebaseItem {
       time: time,
       type: type ?? ItemType.story,
       text: text,
-      kids: kids,
+      kids: [for (final kid in kids) HnCommentId(kid)],
     );
   }
 
@@ -73,8 +71,7 @@ class FirebaseItem {
     final id = this.id;
     if (id == null) return null;
     return RemoteComment(
-      id: id,
-      parentId: parent,
+      id: HnCommentId(id),
       by: by,
       text: text,
       time: time,
@@ -84,7 +81,9 @@ class FirebaseItem {
   }
 }
 
-List<int> parseRanking(Object? json) => lenientIds(json);
+List<HnStoryId> parseRanking(Object? json) => [
+  for (final id in lenientIds(json)) HnStoryId(id),
+];
 
 FirebaseItem? _item(Object? json) =>
     json is Map<String, Object?> ? FirebaseItem.fromJson(json) : null;

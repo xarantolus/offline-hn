@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
-import 'package:offline_hn/comments/comment_parser.dart';
 import 'package:offline_hn/data/db/database.dart';
-import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/prune_policy.dart';
 import 'package:offline_hn/data/repository/story_repository.dart';
@@ -20,7 +20,7 @@ class RetentionRepository {
   final AppDatabase _db;
 
   /// For each stored discussion saved as a link, the stories that link to it.
-  Future<Map<int, Set<int>>> linkedDiscussions() async {
+  Future<Map<StoryId, Set<StoryId>>> linkedDiscussions() async {
     final rows =
         await (_db.select(_db.linkCopies).join([
               innerJoin(
@@ -32,7 +32,7 @@ class RetentionRepository {
                   _db.linkCopies.status.equalsValue(LinkStatus.ok),
             ))
             .get();
-    final linked = <int, Set<int>>{};
+    final linked = <StoryId, Set<StoryId>>{};
     for (final row in rows) {
       final story = await _discussionOf(row.readTable(_db.linkCopies).url);
       if (story == null) continue;
@@ -63,7 +63,7 @@ class RetentionRepository {
         ];
         await (_db.delete(
           _db.pageCopies,
-        )..where((p) => p.storyId.isIn(lostPages))).go();
+        )..where((p) => p.storyId.isInValues(lostPages))).go();
 
         final links = await (_db.select(
           _db.linkCopies,
@@ -90,11 +90,11 @@ class RetentionRepository {
   bool _present(String? path, bool Function(String) exists) =>
       path != null && exists(path);
 
-  /// The stored story a link to an HN item opens, if it is stored.
-  Future<int?> _discussionOf(String url) async {
-    final item = hnItemId(Uri.parse(url));
-    if (item == null) return null;
-    return (await StoryRepository(_db).locateItem(item))?.storyId;
+  /// The stored story a link to a discussion opens, if it is stored.
+  Future<StoryId?> _discussionOf(String url) async {
+    final link = DiscussionLink.of(Uri.parse(url));
+    if (link == null) return null;
+    return (await StoryRepository(_db).locate(link))?.storyId;
   }
 
   Future<List<PageCandidate>> pageCandidates() async {
@@ -216,43 +216,46 @@ class RetentionRepository {
       for (final row in rows)
         SnapshotFetch(
           fetchId: row.read(fetchId)!,
-          feedKind: FeedKind.values.byName(row.read(kind)!),
+          feedKind: row.readWithConverter(kind)!,
           fetchedAt: row.read(at)!,
         ),
     ];
   }
 
   /// Removes the rows and returns the files they named.
-  Future<RemovedFiles> deletePages(List<int> storyIds) =>
+  Future<RemovedFiles> deletePages(List<StoryId> storyIds) =>
       _db.transaction(() async {
         final rows = await (_db.select(
           _db.pageCopies,
-        )..where((p) => p.storyId.isIn(storyIds))).get();
+        )..where((p) => p.storyId.isInValues(storyIds))).get();
         await (_db.delete(
           _db.pageCopies,
-        )..where((p) => p.storyId.isIn(storyIds))).go();
+        )..where((p) => p.storyId.isInValues(storyIds))).go();
         return RemovedFiles([
           for (final row in rows) ?row.relativePath,
         ], rows.fold(0, (sum, row) => sum + row.bytes));
       });
 
   /// Comments, copies, link references and thread state go with their story.
-  Future<void> deleteStories(List<int> storyIds) => _db.transaction(() async {
-    await (_db.delete(
-      _db.feedSnapshots,
-    )..where((s) => s.storyId.isIn(storyIds))).go();
-    await (_db.delete(_db.stories)..where((s) => s.id.isIn(storyIds))).go();
-  });
+  Future<void> deleteStories(List<StoryId> storyIds) =>
+      _db.transaction(() async {
+        await (_db.delete(
+          _db.feedSnapshots,
+        )..where((s) => s.storyId.isInValues(storyIds))).go();
+        await (_db.delete(
+          _db.stories,
+        )..where((s) => s.id.isInValues(storyIds))).go();
+      });
 
-  Future<void> deleteThreadStates(List<int> storyIds) => (_db.delete(
+  Future<void> deleteThreadStates(List<StoryId> storyIds) => (_db.delete(
     _db.threadStates,
-  )..where((t) => t.storyId.isIn(storyIds))).go();
+  )..where((t) => t.storyId.isInValues(storyIds))).go();
 
   Future<void> deleteSnapshotFetches(List<int> fetchIds) => (_db.delete(
     _db.feedSnapshots,
   )..where((s) => s.fetchId.isIn(fetchIds))).go();
 
-  Future<Set<int>> _latestSnapshotStoryIds() async {
+  Future<Set<StoryId>> _latestSnapshotStoryIds() async {
     final newest = newestFetchPerFeed(await snapshotFetches());
     final rows =
         await (_db.select(_db.feedSnapshots)..where(

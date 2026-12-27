@@ -54,7 +54,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 gap,
                 FeedsSection(
                   store: _services.settings,
-                  enabled: settings.enabledFeeds,
+                  sites: settings.enabledSites,
+                  feeds: settings.enabledFeeds,
                 ),
                 gap,
                 KeepSection(store: _services.settings, days: settings.keepDays),

@@ -1,4 +1,6 @@
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
+import 'package:offline_hn/data/model/sync_target.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
 import 'package:offline_hn/data/policy/run_policy.dart';
 import 'package:offline_hn/data/policy/sync_status_text.dart';
@@ -256,23 +258,22 @@ String runCause(RunRecord run) {
 
 class FailedItem {
   const FailedItem({
-    required this.kind,
-    required this.id,
+    required this.target,
     required this.error,
     required this.title,
     required this.asThread,
   });
 
-  final SyncItemKind kind;
-
-  /// A story's id, or a linked page's for [SyncItemKind.link].
-  final int id;
+  final SyncTarget target;
   final String? error;
   final String? title;
   final bool asThread;
 
   /// The story to open, for the kinds that belong to one.
-  int? get storyId => kind == SyncItemKind.link ? null : id;
+  StoryId? get storyId => switch (target) {
+    ThreadTarget(:final storyId) || PageTarget(:final storyId) => storyId,
+    LinkTarget() => null,
+  };
 }
 
 class FailureGroup {

@@ -1,9 +1,11 @@
 import 'dart:io';
 
-import 'package:offline_hn/data/api/hn_reader.dart';
 import 'package:offline_hn/data/api/models.dart';
+import 'package:offline_hn/data/api/story_reader.dart';
 import 'package:offline_hn/data/db/database.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
@@ -18,7 +20,9 @@ import 'package:offline_hn/sync/schedule_policy.dart';
 import 'package:offline_hn/sync/sync_notifier.dart';
 import 'package:offline_hn/sync/work_queue.dart';
 
-class FakeHn implements HnReader {
+import '../ids.dart';
+
+class FakeHn implements StoryReader {
   final rankings = <FeedKind, List<int>>{};
   final failingFeeds = <FeedKind>{};
   final failingThreads = <int>{};
@@ -28,7 +32,13 @@ class FakeHn implements HnReader {
   /// Replaces the text of the story's first comment in HN order.
   final firstCommentHtml = <int, String>{};
   var failStories = false;
-  var rankingCalls = 0;
+  final rankingCalls = <FeedKind>[];
+
+  /// Lobsters' front page; every story there has one comment.
+  final lobsters = <LobstersStoryId>[];
+  final lobstersUrls = <LobstersStoryId, Uri>{};
+  final lobstersCounts = <LobstersStoryId, int>{};
+  final lobstersThreadCalls = <LobstersStoryId>[];
   final threadCalls = <int>[];
   void Function(int id)? onThread;
   var latency = Duration.zero;
@@ -36,19 +46,21 @@ class FakeHn implements HnReader {
   var maxThreadsInFlight = 0;
 
   @override
-  Future<List<int>> ranking(FeedKind kind) async {
-    rankingCalls++;
+  Future<List<StoryId>> ranking(FeedKind kind) async {
+    rankingCalls.add(kind);
     if (failingFeeds.contains(kind)) throw Exception('feed down');
-    return rankings[kind] ?? const [];
+    if (kind is LobstersFeed) return [...lobsters];
+    return hnStories(rankings[kind] ?? const []);
   }
 
   @override
-  Future<List<RemoteStory>> stories(List<int> ids) async {
+  Future<List<RemoteStory>> stories(List<StoryId> ids) async {
     if (failStories) throw Exception('search down');
     return [
-      for (final id in ids)
+      for (final id in ids.whereType<LobstersStoryId>()) _lobstersStory(id),
+      for (final id in numbersOf(ids.whereType<HnStoryId>()))
         RemoteStory(
-          id: id,
+          id: HnStoryId(id),
           title: 'Story $id',
           url: id % 5 == 0 ? null : Uri.parse('https://example.com/$id'),
           points: id,
@@ -57,7 +69,33 @@ class FakeHn implements HnReader {
   }
 
   @override
-  Future<RemoteThread?> thread(int id) async {
+  Future<RemoteThread?> linkedThread(HnItemLink link) =>
+      thread(HnStoryId(link.number));
+
+  @override
+  Future<RemoteThread?> thread(StoryId story) async => switch (story) {
+    HnStoryId(:final number) => await _thread(number),
+    LobstersStoryId() => _lobstersThread(story),
+  };
+
+  RemoteStory _lobstersStory(LobstersStoryId id) => RemoteStory(
+    id: id,
+    title: 'Lobsters ${id.shortId}',
+    url: lobstersUrls[id],
+    commentCount: lobstersCounts[id] ?? 1,
+  );
+
+  RemoteThread _lobstersThread(LobstersStoryId id) {
+    lobstersThreadCalls.add(id);
+    return RemoteThread(
+      story: _lobstersStory(id),
+      comments: [
+        RemoteComment(id: LobstersCommentId('${id.shortId}c'), text: 'hi'),
+      ],
+    );
+  }
+
+  Future<RemoteThread?> _thread(int id) async {
     threadCalls.add(id);
     onThread?.call(id);
     _threadsInFlight++;
@@ -71,7 +109,7 @@ class FakeHn implements HnReader {
     }
     if (failingThreads.contains(id)) throw Exception('thread down');
     final story = RemoteStory(
-      id: id,
+      id: HnStoryId(id),
       title: 'Story $id',
       url: id % 5 == 0 ? null : Uri.parse('https://example.com/$id'),
       commentCount: 2,
@@ -82,10 +120,9 @@ class FakeHn implements HnReader {
     return RemoteThread(
       story: story,
       comments: [
-        RemoteComment(id: id * 100 + 1, parentId: id, text: 'older'),
+        RemoteComment(id: HnCommentId(id * 100 + 1), text: 'older'),
         RemoteComment(
-          id: id * 100 + 2,
-          parentId: id,
+          id: HnCommentId(id * 100 + 2),
           text: firstCommentHtml[id] ?? 'newer',
         ),
       ],
@@ -93,10 +130,11 @@ class FakeHn implements HnReader {
   }
 
   @override
-  Future<List<int>> rankedTopLevel(int storyId) async {
-    final ranked = kids[storyId];
-    if (ranked != null) return ranked;
-    return [storyId * 100 + 2, storyId * 100 + 1];
+  Future<List<CommentId>> rankedTopLevel(StoryId story) async {
+    if (story is LobstersStoryId) return const [];
+    final id = story.number;
+    final ranked = kids[id] ?? [id * 100 + 2, id * 100 + 1];
+    return [for (final comment in ranked) HnCommentId(comment)];
   }
 }
 
@@ -159,6 +197,7 @@ class FakeSaver implements StoryPageSaver {
   final failingLinks = <String>{};
   final DateTime Function() clock;
   final saved = <int>[];
+  final savedUrls = <String>[];
   final failing = <int>{};
   final unreachable = <int>{};
   void Function(int id)? onSave;
@@ -172,8 +211,13 @@ class FakeSaver implements StoryPageSaver {
 
   @override
   Future<PageStatus?> save(StoryRow story, AppSettings settings) async {
-    saved.add(story.id);
-    onSave?.call(story.id);
+    savedUrls.add(story.url!);
+    final id = switch (story.id) {
+      HnStoryId(:final number) => number,
+      LobstersStoryId() => 0,
+    };
+    if (id != 0) saved.add(id);
+    onSave?.call(id);
     _inFlight++;
     if (_inFlight > maxInFlight) maxInFlight = _inFlight;
     try {
@@ -182,8 +226,8 @@ class FakeSaver implements StoryPageSaver {
       _inFlight--;
     }
     if (cancelled && latency > Duration.zero) return null;
-    if (unreachable.contains(story.id)) return null;
-    if (failing.contains(story.id)) {
+    if (unreachable.contains(id)) return null;
+    if (failing.contains(id)) {
       await pages.recordFailed(
         storyId: story.id,
         kind: PageKind.mhtml,

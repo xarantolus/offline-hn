@@ -1,9 +1,11 @@
+import 'package:offline_hn/data/model/item_ids.dart';
+
 /// Entries hidden because an ancestor is collapsed. The collapsed comment
 /// itself stays visible.
 List<T> visibleEntries<T>(
   List<T> entries, {
-  required Set<int> collapsed,
-  required int Function(T) idOf,
+  required Set<CommentId> collapsed,
+  required CommentId Function(T) idOf,
   required int Function(T) depthOf,
 }) {
   final out = <T>[];
@@ -27,13 +29,13 @@ int countNewComments(Iterable<DateTime?> times, DateTime? seenUpTo) {
 
 /// The ancestors of [id] in [collapsed], which hide it. [parentOf] answers
 /// null at the top of the thread.
-Set<int> collapsedAbove(
-  int id,
-  Set<int> collapsed, {
-  required int? Function(int) parentOf,
+Set<CommentId> collapsedAbove(
+  CommentId id,
+  Set<CommentId> collapsed, {
+  required CommentId? Function(CommentId) parentOf,
 }) {
-  final out = <int>{};
-  final seen = <int>{id};
+  final out = <CommentId>{};
+  final seen = <CommentId>{id};
   for (var at = parentOf(id); at != null && seen.add(at); at = parentOf(at)) {
     if (collapsed.contains(at)) out.add(at);
   }

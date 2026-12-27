@@ -166,7 +166,7 @@ class _RunDetailsPageState extends State<RunDetailsPage> {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            failureKindLabel(item.kind, asThread: item.asThread),
+            failureKindLabel(item.target.kind, asThread: item.asThread),
             style: t.hint,
           ),
           onTap: item.storyId == null ? null : () => _open(item),

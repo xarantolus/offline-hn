@@ -1,5 +1,8 @@
 import 'package:offline_hn/comments/comment_parser.dart';
+import 'package:offline_hn/data/api/endpoints.dart';
+import 'package:offline_hn/data/model/discussion_link.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
+import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/page_enums.dart';
 import 'package:offline_hn/data/policy/capture_scope.dart';
 import 'package:offline_hn/data/policy/sync_scope.dart';
@@ -14,6 +17,9 @@ const linksPerBody = 5;
 /// Pages that are a player and little else.
 const _videoHosts = ['youtube.com', 'youtu.be', 'vimeo.com'];
 
+/// Lobsters is only ever read through its own client, which paces itself.
+const _skippedHosts = [..._videoHosts, HnEndpoints.lobstersHost];
+
 /// How a link is identified: the address without its fragment.
 String linkKey(Uri uri) => uri.removeFragment().toString();
 
@@ -22,13 +28,13 @@ bool isLinkable(Uri uri) {
     return false;
   }
   final host = uri.host.toLowerCase();
-  return !_videoHosts.any((video) => host == video || host.endsWith('.$video'));
+  return !_skippedHosts.any((skip) => host == skip || host.endsWith('.$skip'));
 }
 
 List<Uri> _linksIn(
   String html, {
   required int limit,
-  required int storyId,
+  required StoryId storyId,
   Uri? own,
 }) {
   final found = <Uri>[];
@@ -36,7 +42,7 @@ List<Uri> _linksIn(
   for (final uri in linksInHtml(html)) {
     if (seen.length >= limit) break;
     if (!isLinkable(uri)) continue;
-    if (hnItemId(uri) == storyId) continue;
+    if (DiscussionLink.of(uri)?.leadsTo(storyId) ?? false) continue;
     if (own != null && linkKey(own) == linkKey(uri)) continue;
     if (seen.add(linkKey(uri))) found.add(uri.removeFragment());
   }
@@ -48,7 +54,7 @@ List<Uri> _linksIn(
 /// are left out: its own page is already saved.
 List<Uri> linksInComments(
   List<String?> commentHtml, {
-  required int storyId,
+  required StoryId storyId,
   String? storyUrl,
 }) {
   final own = storyUrl == null ? null : Uri.tryParse(storyUrl);
@@ -60,8 +66,11 @@ List<Uri> linksInComments(
 }
 
 /// Up to [linksPerBody] distinct links of the story's own text.
-List<Uri> linksInBody(String? html, {required int storyId, String? storyUrl}) =>
-    html == null
+List<Uri> linksInBody(
+  String? html, {
+  required StoryId storyId,
+  String? storyUrl,
+}) => html == null
     ? const []
     : _linksIn(
         html,
@@ -73,11 +82,11 @@ List<Uri> linksInBody(String? html, {required int storyId, String? storyUrl}) =>
 class LinkPlan {
   const LinkPlan({required this.bodyLinks, required this.commentLinks});
 
-  final Map<int, List<Uri>> bodyLinks;
-  final Map<int, List<Uri>> commentLinks;
+  final Map<StoryId, List<Uri>> bodyLinks;
+  final Map<StoryId, List<Uri>> commentLinks;
 
   /// Everything each selected story links to.
-  Map<int, List<Uri>> get byStory => {
+  Map<StoryId, List<Uri>> get byStory => {
     for (final id in {...bodyLinks.keys, ...commentLinks.keys})
       id: [...?bodyLinks[id], ...?commentLinks[id]],
   };
@@ -98,11 +107,11 @@ class LinkPlan {
 /// front-of-feed stories, interleaved so every feed's best come before the
 /// rest of any one, then bookmarked ones.
 LinkPlan planLinks({
-  required Map<FeedKind, List<int>> ranked,
-  required Iterable<int> bookmarked,
-  required Map<int, List<String?>> topComments,
-  required Map<int, String?> storyUrls,
-  Map<int, String> storyTexts = const {},
+  required Map<FeedKind, List<StoryId>> ranked,
+  required Iterable<StoryId> bookmarked,
+  required Map<StoryId, List<String?>> topComments,
+  required Map<StoryId, String?> storyUrls,
+  Map<StoryId, String> storyTexts = const {},
 }) {
   final order = {
     ...interleavedByRank({

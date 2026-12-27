@@ -8,6 +8,7 @@ class StoryTile extends StatelessWidget {
     super.key,
     required this.title,
     required this.source,
+    this.site,
     required this.points,
     required this.comments,
     required this.author,
@@ -22,6 +23,7 @@ class StoryTile extends StatelessWidget {
 
   final String title;
   final String source;
+  final String? site;
   final int? points;
   final int comments;
   final String? author;
@@ -36,7 +38,7 @@ class StoryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final byline = ['${formatAge(age)} ago', ?author].join(' · ');
+    final byline = [?site, '${formatAge(age)} ago', ?author].join(' · ');
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
