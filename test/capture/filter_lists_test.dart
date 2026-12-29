@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:offline_hn/capture/capture_settings.dart';
 import 'package:offline_hn/capture/filter_lists.dart';
+import 'package:offline_hn/data/api/named_client.dart';
 import 'package:offline_hn/data/db/database.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/repository/settings_store.dart';
@@ -32,6 +33,7 @@ void main() {
   late DateTime now;
   late Map<String, String> served;
   late List<String> requested;
+  final userAgents = <String?>{};
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
@@ -57,6 +59,7 @@ void main() {
     settings: settings,
     client: MockClient((request) async {
       requested.add(request.url.toString());
+      userAgents.add(request.headers['User-Agent']);
       final body = served[request.url.toString()];
       return body == null
           ? http.Response('nope', 503)
@@ -70,6 +73,12 @@ void main() {
 
   Future<Map<String, Object?>> statuses() async =>
       (await settings.load()).filterListStatus;
+
+  test('downloads say which app is asking', () async {
+    await use(['https://lists.test/a.txt']);
+    await lists().update();
+    expect(userAgents, {NamedClient.userAgent});
+  });
 
   test('the defaults cover ads, tracking and annoyances', () async {
     final urls = (await settings.load()).filterListUrls;

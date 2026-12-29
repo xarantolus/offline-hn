@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:offline_hn/data/api/hn_http.dart';
+import 'package:offline_hn/data/api/named_client.dart';
 import 'package:offline_hn/data/api/hn_source.dart';
 import 'package:offline_hn/data/model/feed_kind.dart';
 import 'package:offline_hn/data/model/item_ids.dart';
@@ -23,6 +24,16 @@ HnSource _source(
 );
 
 void main() {
+  test('requests say which app is asking', () async {
+    final userAgents = <String?>{};
+    final source = _source((request) async {
+      userAgents.add(request.headers['User-Agent']);
+      return http.Response('[]', 200);
+    });
+    await source.ranking(HnFeed.top);
+    expect(userAgents, {NamedClient.userAgent});
+  });
+
   test('ids Algolia lacks come from Firebase, in the order asked', () async {
     final requested = <Uri>[];
     final source = _source((request) async {

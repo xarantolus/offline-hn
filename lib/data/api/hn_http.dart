@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:offline_hn/data/api/named_client.dart';
 
 class HnApiException implements Exception {
   const HnApiException(
@@ -26,15 +27,15 @@ class HnApiException implements Exception {
 
 class HnHttp {
   HnHttp({http.Client? client, this.timeout = const Duration(seconds: 15)})
-    : _client = client ?? http.Client();
+    : _client = NamedClient(client);
 
   final http.Client _client;
   final Duration timeout;
 
-  Future<Object?> getJson(Uri uri, {Map<String, String>? headers}) async {
+  Future<Object?> getJson(Uri uri) async {
     final http.Response response;
     try {
-      response = await _client.get(uri, headers: headers).timeout(timeout);
+      response = await _client.get(uri).timeout(timeout);
     } on Exception catch (e) {
       throw HnApiException(uri, cause: e);
     }

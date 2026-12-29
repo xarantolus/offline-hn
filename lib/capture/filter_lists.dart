@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:offline_hn/data/api/named_client.dart';
 import 'package:offline_hn/data/model/filter_list_status.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/repository/settings_store.dart';
@@ -22,7 +23,7 @@ class FilterLists {
     required this.settings,
     http.Client? client,
     DateTime Function()? clock,
-  }) : _client = client ?? http.Client(),
+  }) : _client = NamedClient(client),
        _clock = clock ?? DateTime.now;
 
   static const maxAge = Duration(days: 7);

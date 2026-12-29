@@ -22,9 +22,6 @@ class LobstersClient {
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  static const _headers = {
-    'User-Agent': 'OfflineHN (+https://github.com/xarantolus/offline-hn)',
-  };
   static const _defaultHold = Duration(minutes: 10);
   static const _longestHold = Duration(days: 1);
 
@@ -59,7 +56,7 @@ class LobstersClient {
         throw HnApiException(uri, statusCode: 429, cause: 'asked to wait');
       }
       asked = true;
-      return await _http.getJson(uri, headers: _headers);
+      return await _http.getJson(uri);
     } on HnApiException catch (e) {
       if (asked && e.statusCode == 429) {
         await _hold.holdUntil(holdEnd(e.headers, _clock()));
