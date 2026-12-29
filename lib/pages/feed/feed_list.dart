@@ -209,12 +209,12 @@ class _FeedListState extends State<FeedList> {
       ),
       StoryFilter(hideRead: false) => (
         'No saved pages here yet',
-        'Only available offline is on.',
+        'Offline stories only is on.',
         'Show all stories',
       ),
       _ => (
         'No unread stories with a saved page',
-        'Hide read stories and Only available offline are on.',
+        'Hide read stories and Offline stories only are on.',
         'Show all stories',
       ),
     };

@@ -256,7 +256,7 @@ class _FeedPageState extends State<FeedPage> {
                 value: _filter?.hideRead ?? false,
               ),
               _switchItem(
-                'Only available offline',
+                'Offline stories only',
                 Settings.onlyOfflineStories,
                 value: _filter?.onlyOffline ?? false,
               ),

@@ -99,7 +99,7 @@ void main() {
     expect(hiding.hidesAll(const []), isFalse);
   });
 
-  group('only available offline', () {
+  group('offline stories only', () {
     final saved = _entry(1, page: PageStatus.ok);
     final failed = _entry(2, page: PageStatus.failed);
     final notSaved = _entry(3);
