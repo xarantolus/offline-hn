@@ -8,7 +8,7 @@ abstract final class FilterSources {
   static const defaultNames = {
     'https://easylist.to/easylist/easylist.txt': 'EasyList',
     'https://easylist.to/easylist/easyprivacy.txt': 'EasyPrivacy',
-    'https://easylist.to/easylist/fanboy-annoyance.txt':
+    'https://secure.fanboy.co.nz/fanboy-annoyance.txt':
         "Fanboy's Annoyance (with the EasyList Cookie List and social widgets)",
     'https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt':
         'uBlock Origin: Cookie notices',
@@ -52,7 +52,7 @@ abstract final class FilterSources {
   static const defaultLists = [
     'https://easylist.to/easylist/easylist.txt',
     'https://easylist.to/easylist/easyprivacy.txt',
-    'https://easylist.to/easylist/fanboy-annoyance.txt',
+    'https://secure.fanboy.co.nz/fanboy-annoyance.txt',
     'https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt',
     'https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt',
     'https://ublockorigin.github.io/uAssets/filters/filters.txt',
