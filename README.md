@@ -7,7 +7,7 @@ Offline HN is an unofficial [Hacker News](https://news.ycombinator.com) and [Lob
 - Collapsible comment threads, sorted like on the site, oldest or newest first
 - Saved copies of linked articles (and links from top comments), with ads and cookie banners removed
 - Background updates, by default only on Wi-Fi and while charging
-- Swipe between feeds and stories, hide read stories
+- Swipe between feeds and stories, hide read stories or those without a saved page
 - Overview of each update and storage usage
 
 ### Screenshots (dark/light mode)

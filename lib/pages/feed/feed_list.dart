@@ -8,7 +8,7 @@ import 'package:offline_hn/data/model/feed_kind.dart';
 import 'package:offline_hn/data/model/item_ids.dart';
 import 'package:offline_hn/data/model/local_day.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
-import 'package:offline_hn/data/policy/read_hiding.dart';
+import 'package:offline_hn/data/policy/story_hiding.dart';
 import 'package:offline_hn/pages/feed/empty_feed.dart';
 import 'package:offline_hn/pages/feed/story_entry_tile.dart';
 import 'package:offline_hn/ui/reveal.dart';
@@ -23,10 +23,10 @@ class FeedList extends StatefulWidget {
     required this.kinds,
     required this.day,
     required this.storeEmpty,
-    required this.hideRead,
+    required this.filter,
     required this.showSite,
     required this.onRefresh,
-    required this.onShowRead,
+    required this.onShowAll,
   });
 
   final AppServices services;
@@ -36,11 +36,11 @@ class FeedList extends StatefulWidget {
   final LocalDay? day;
   final bool storeEmpty;
 
-  /// Leaves out the stories already read. The saved list ignores it.
-  final bool hideRead;
+  /// The saved list ignores it.
+  final StoryFilter filter;
   final bool showSite;
   final Future<void> Function() onRefresh;
-  final VoidCallback onShowRead;
+  final VoidCallback onShowAll;
 
   @override
   State<FeedList> createState() => _FeedListState();
@@ -48,13 +48,14 @@ class FeedList extends StatefulWidget {
 
 class _FeedListState extends State<FeedList> {
   late Stream<List<FeedEntry>> _entries = _watch();
-  late ReadHiding _hiding = ReadHiding(_hides);
+  late StoryHiding _hiding = StoryHiding(_filter);
   final _place = StoryListPlace();
   final _closing = <StoryId>{};
   final _opening = <StoryId>{};
   Timer? _settle;
 
-  bool get _hides => widget.hideRead && widget.kinds.isNotEmpty;
+  StoryFilter get _filter =>
+      widget.kinds.isEmpty ? StoryFilter.none : widget.filter;
 
   Stream<List<FeedEntry>> _watch() {
     final day = widget.day;
@@ -69,7 +70,7 @@ class _FeedListState extends State<FeedList> {
     if (!listEquals(oldWidget.kinds, widget.kinds) ||
         oldWidget.day != widget.day) {
       _entries = _watch();
-      _hiding = ReadHiding(_hides);
+      _hiding = StoryHiding(_filter);
       _closing.clear();
       _opening.clear();
     }
@@ -82,10 +83,10 @@ class _FeedListState extends State<FeedList> {
     super.dispose();
   }
 
-  /// Applies the option to a list that is on screen, and keeps the tiles that
+  /// Applies the filter to a list that is on screen, and keeps the tiles that
   /// are changing in the tree until their animation has run.
   void _applyHiding(List<FeedEntry> entries) {
-    final changed = _hiding.update(entries, enabled: _hides);
+    final changed = _hiding.update(entries, filter: _filter);
     if (changed.hidden.isEmpty && changed.shown.isEmpty) return;
     _closing
       ..clear()
@@ -141,7 +142,7 @@ class _FeedListState extends State<FeedList> {
   Widget _stories(List<FeedEntry> entries) {
     final now = DateTime.now();
     final shown = _hiding.visible(entries);
-    final allRead = _hiding.hidesAll(entries);
+    final allHidden = _hiding.hidesAll(entries);
     return LayoutBuilder(
       builder: (context, box) => ListView.builder(
         key: PageStorageKey<(FeedKind?, LocalDay?)>((
@@ -156,11 +157,11 @@ class _FeedListState extends State<FeedList> {
         itemBuilder: (context, index) {
           if (index == entries.length) {
             return Reveal(
-              key: const ValueKey('all-read'),
-              open: allRead,
-              animateIn: allRead && _closing.isNotEmpty,
-              child: allRead
-                  ? SizedBox(height: box.maxHeight, child: _allRead())
+              key: const ValueKey('all-hidden'),
+              open: allHidden,
+              animateIn: allHidden && _closing.isNotEmpty,
+              child: allHidden
+                  ? SizedBox(height: box.maxHeight, child: _allHidden())
                   : const SizedBox.shrink(),
             );
           }
@@ -199,13 +200,32 @@ class _FeedListState extends State<FeedList> {
     );
   }
 
-  Widget _allRead() => EmptyMessage(
-    title: 'All stories here are read',
-    hint: 'Hide read stories is on.',
-    tokens: context.tokens,
-    action: FilledButton.tonal(
-      onPressed: widget.onShowRead,
-      child: const Text('Show read stories'),
-    ),
-  );
+  Widget _allHidden() {
+    final (title, hint, button) = switch (_filter) {
+      StoryFilter(onlyOffline: false) => (
+        'All stories here are read',
+        'Hide read stories is on.',
+        'Show read stories',
+      ),
+      StoryFilter(hideRead: false) => (
+        'No saved pages here yet',
+        'Only available offline is on.',
+        'Show all stories',
+      ),
+      _ => (
+        'No unread stories with a saved page',
+        'Hide read stories and Only available offline are on.',
+        'Show all stories',
+      ),
+    };
+    return EmptyMessage(
+      title: title,
+      hint: hint,
+      tokens: context.tokens,
+      action: FilledButton.tonal(
+        onPressed: widget.onShowAll,
+        child: Text(button),
+      ),
+    );
+  }
 }

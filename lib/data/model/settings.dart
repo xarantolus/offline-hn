@@ -168,6 +168,13 @@ abstract final class Settings {
     _encodeBool,
   );
 
+  static const onlyOfflineStories = Setting<bool>(
+    'onlyOfflineStories',
+    false,
+    _decodeBool,
+    _encodeBool,
+  );
+
   static const askedForNotifications = Setting<bool>(
     'askedForNotifications',
     false,
@@ -264,6 +271,7 @@ class AppSettings {
     required this.filterListStatus,
     required this.keepDays,
     required this.hideReadStories,
+    required this.onlyOfflineStories,
   });
 
   factory AppSettings.defaults() => AppSettings.fromRaw(const {});
@@ -287,6 +295,7 @@ class AppSettings {
     filterListStatus: Settings.filterListStatus.read(raw),
     keepDays: readKeepDays(raw),
     hideReadStories: Settings.hideReadStories.read(raw),
+    onlyOfflineStories: Settings.onlyOfflineStories.read(raw),
   );
 
   final DailyTime dailyTime;
@@ -307,6 +316,7 @@ class AppSettings {
   final Map<String, FilterListStatus> filterListStatus;
   final int keepDays;
   final bool hideReadStories;
+  final bool onlyOfflineStories;
 
   bool get mixesSites => enabledSites.length > 1;
 

@@ -33,6 +33,9 @@ class FeedEntry {
 
   bool get hasCopy => isUsable(page);
 
+  /// A text post has no page to save: its text comes with the comments.
+  bool get readableOffline => hasCopy || story.url == null;
+
   static bool isUsable(PageCopyRow? page) =>
       page != null && page.status == PageStatus.ok && page.relativePath != null;
 

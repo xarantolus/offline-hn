@@ -10,6 +10,7 @@ import 'package:offline_hn/data/model/local_day.dart';
 import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/data/policy/day_grouping.dart';
+import 'package:offline_hn/data/policy/story_hiding.dart';
 import 'package:offline_hn/data/policy/keep_window.dart';
 import 'package:offline_hn/data/repository/sync_repository.dart';
 import 'package:offline_hn/pages/feed/feed_list.dart';
@@ -48,7 +49,7 @@ class _FeedPageState extends State<FeedPage> {
 
   /// Null until the settings have been read, so a list is never built with the
   /// wrong answer and then animated into the right one.
-  bool? _hideRead;
+  StoryFilter? _filter;
   bool _showSite = false;
 
   @override
@@ -61,14 +62,18 @@ class _FeedPageState extends State<FeedPage> {
   }
 
   void _onSettings(AppSettings settings) {
+    final filter = StoryFilter(
+      hideRead: settings.hideReadStories,
+      onlyOffline: settings.onlyOfflineStories,
+    );
     if (settings.keepDays == _keepDays &&
-        settings.hideReadStories == _hideRead &&
+        filter == _filter &&
         settings.mixesSites == _showSite) {
       return;
     }
     setState(() {
       _keepDays = settings.keepDays;
-      _hideRead = settings.hideReadStories;
+      _filter = filter;
       _showSite = settings.mixesSites;
     });
   }
@@ -138,8 +143,26 @@ class _FeedPageState extends State<FeedPage> {
     }
   }
 
-  void _showRead() =>
-      unawaited(_services.settings.set(Settings.hideReadStories, false));
+  Future<void> _showAll() async {
+    await _services.settings.set(Settings.hideReadStories, false);
+    await _services.settings.set(Settings.onlyOfflineStories, false);
+  }
+
+  PopupMenuItem<void> _switchItem(
+    String label,
+    Setting<bool> setting, {
+    required bool value,
+  }) => PopupMenuItem<void>(
+    onTap: () => unawaited(_services.settings.set(setting, !value)),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        IgnorePointer(
+          child: Checkbox(value: value, onChanged: (_) {}),
+        ),
+      ],
+    ),
+  );
 
   void _openSearch() {
     unawaited(
@@ -227,24 +250,15 @@ class _FeedPageState extends State<FeedPage> {
           ),
           PopupMenuButton<void>(
             itemBuilder: (_) => [
-              PopupMenuItem<void>(
-                onTap: () => unawaited(
-                  _services.settings.set(
-                    Settings.hideReadStories,
-                    !(_hideRead ?? false),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Expanded(child: Text('Hide read stories')),
-                    IgnorePointer(
-                      child: Checkbox(
-                        value: _hideRead ?? false,
-                        onChanged: (_) {},
-                      ),
-                    ),
-                  ],
-                ),
+              _switchItem(
+                'Hide read stories',
+                Settings.hideReadStories,
+                value: _filter?.hideRead ?? false,
+              ),
+              _switchItem(
+                'Only available offline',
+                Settings.onlyOfflineStories,
+                value: _filter?.onlyOffline ?? false,
               ),
               PopupMenuItem<void>(
                 onTap: () => openOverview(context),
@@ -275,7 +289,8 @@ class _FeedPageState extends State<FeedPage> {
               onPageChanged: _pageChanged,
               itemBuilder: (context, index) {
                 final kinds = tabs[index].kindsIn(feeds);
-                return _hideRead == null
+                final filter = _filter;
+                return filter == null
                     ? const SizedBox.shrink()
                     : _FeedPane(
                         services: _services,
@@ -284,9 +299,9 @@ class _FeedPageState extends State<FeedPage> {
                         showSite: _showSite,
                         picked: _picked,
                         keepDays: _keepDays,
-                        hideRead: _hideRead ?? false,
+                        filter: filter,
                         onRefresh: _refresh,
-                        onShowRead: _showRead,
+                        onShowAll: () => unawaited(_showAll()),
                       );
               },
             ),
@@ -311,9 +326,9 @@ class _FeedPane extends StatelessWidget {
     required this.showSite,
     required this.picked,
     required this.keepDays,
-    required this.hideRead,
+    required this.filter,
     required this.onRefresh,
-    required this.onShowRead,
+    required this.onShowAll,
   });
 
   final AppServices services;
@@ -322,9 +337,9 @@ class _FeedPane extends StatelessWidget {
   final Stream<List<LocalDay>>? days;
   final LocalDay? picked;
   final int keepDays;
-  final bool hideRead;
+  final StoryFilter filter;
   final Future<void> Function() onRefresh;
-  final VoidCallback onShowRead;
+  final VoidCallback onShowAll;
 
   @override
   Widget build(BuildContext context) {
@@ -336,9 +351,9 @@ class _FeedPane extends StatelessWidget {
         showSite: showSite,
         day: null,
         storeEmpty: false,
-        hideRead: false,
+        filter: StoryFilter.none,
         onRefresh: onRefresh,
-        onShowRead: onShowRead,
+        onShowAll: onShowAll,
       );
     }
     return StreamBuilder<List<LocalDay>>(
@@ -352,9 +367,9 @@ class _FeedPane extends StatelessWidget {
           showSite: showSite,
           day: shownDay(daysInWindow(stored, today, keepDays), picked, today),
           storeEmpty: stored.isEmpty,
-          hideRead: hideRead,
+          filter: filter,
           onRefresh: onRefresh,
-          onShowRead: onShowRead,
+          onShowAll: onShowAll,
         );
       },
     );
