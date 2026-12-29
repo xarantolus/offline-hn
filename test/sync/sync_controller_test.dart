@@ -16,6 +16,7 @@ import 'package:offline_hn/sync/foreground_marker.dart';
 import 'package:offline_hn/sync/live_progress.dart';
 import 'package:offline_hn/sync/schedule_policy.dart';
 import 'package:offline_hn/sync/sync_controller.dart';
+import 'package:offline_hn/sync/work_queue.dart';
 
 import 'fakes.dart';
 
@@ -115,6 +116,50 @@ void main() {
     });
   });
 
+  group('after a refresh', () {
+    Future<void> refreshed() async {
+      final run = await syncs.beginOrResume(SyncTrigger.refresh, now);
+      await syncs.finish(run.id, SyncOutcome.succeeded, now);
+      await queueFullUpdateAfterRefresh(syncs, settings, queue, now);
+    }
+
+    test('an unfinished full update is queued to go on as it was', () async {
+      final open = await syncs.beginOrResume(SyncTrigger.manual, now);
+      await refreshed();
+      expect(queue.syncs.single.$1, SyncTrigger.manual);
+      expect(queue.syncs.single.$2.charging, isFalse);
+      expect(queue.existing.single, ExistingSync.runAfter);
+      expect((await syncs.beginOrResume(SyncTrigger.manual, now)).id, open.id);
+    });
+
+    test('a full update that is due is queued with its conditions', () async {
+      await finishedSync(now.subtract(const Duration(hours: 5)));
+      await refreshed();
+      expect(queue.syncs.single.$1, SyncTrigger.catchUp);
+      expect(queue.syncs.single.$2.charging, isTrue);
+    });
+
+    test('nothing is queued soon after a full update', () async {
+      await finishedSync(now.subtract(const Duration(minutes: 20)));
+      await refreshed();
+      expect(queue.syncs, isEmpty);
+    });
+
+    test('opening the app still catches up on pages', () async {
+      final run = await syncs.beginOrResume(SyncTrigger.refresh, now);
+      await syncs.finish(run.id, SyncOutcome.succeeded, now);
+      await controller.catchUpIfStale();
+      expect(queue.syncs.single.$1, SyncTrigger.catchUp);
+    });
+
+    test('stopping it leaves nothing to go on with', () async {
+      await syncs.beginOrResume(SyncTrigger.manual, now);
+      await syncs.beginOrResume(SyncTrigger.refresh, now);
+      await syncs.abandonOpen(now);
+      expect(await syncs.unfinishedFullUpdate(now), isNull);
+    });
+  });
+
   group('charging', () {
     test(
       'an automatic trigger waits for a charger, a manual one not',
@@ -136,7 +181,7 @@ void main() {
       () async {
         await controller.requestSync(SyncTrigger.refresh);
         await controller.requestSync(SyncTrigger.catchUp);
-        expect(queue.replaced, [true, false]);
+        expect(queue.existing, [ExistingSync.replace, ExistingSync.join]);
 
         final run = await syncs.beginOrResume(
           SyncTrigger.catchUp,
@@ -144,7 +189,7 @@ void main() {
         );
         await syncs.setExecuting(run.id, value: true);
         await controller.requestSync(SyncTrigger.refresh);
-        expect(queue.replaced.last, isFalse);
+        expect(queue.existing.last, ExistingSync.join);
       },
     );
   });

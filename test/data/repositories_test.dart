@@ -760,7 +760,7 @@ void main() {
         db.syncRuns,
       )..where((r) => r.id.equals(old.id))).getSingle();
       expect(abandoned.outcome, SyncOutcome.abandoned);
-      expect(await sync.lastSuccessfulSync(), isNull);
+      expect(await sync.lastFullUpdate(), isNull);
     });
 
     test('enqueueing the same item twice keeps one entry', () async {
@@ -777,7 +777,7 @@ void main() {
       expect(await sync.pendingPages(run.id), isEmpty);
     });
 
-    test('last successful sync ignores failed and abandoned runs', () async {
+    test('last full update ignores failed and abandoned runs', () async {
       final ok = await sync.beginOrResume(SyncTrigger.manual, t0);
       await sync.finish(
         ok.id,
@@ -795,7 +795,7 @@ void main() {
         error: 'offline',
       );
       expect(
-        (await sync.lastSuccessfulSync())!.toUtc(),
+        (await sync.lastFullUpdate())!.toUtc(),
         t0.add(const Duration(minutes: 3)),
       );
     });

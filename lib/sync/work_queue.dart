@@ -2,17 +2,27 @@ import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/sync/schedule_policy.dart';
 import 'package:workmanager/workmanager.dart';
 
+/// What a new sync does about one already waiting or running.
+enum ExistingSync {
+  /// Leaves it to serve this request too.
+  join,
+
+  /// Takes the place of one that is only waiting for its conditions (a
+  /// charger, Wi-Fi), since this one has its own.
+  replace,
+
+  /// Starts once it is done. For a job queueing its own successor.
+  runAfter,
+}
+
 /// What the app asks of the operating system's job scheduler. The tasks it
 /// registers only ever enqueue [syncWork]; fetching happens there and nowhere
 /// else.
 abstract interface class WorkQueue {
-  /// Joins a sync that is already waiting or running. With [replaceWaiting] a
-  /// sync that is only waiting for its conditions (a charger, Wi-Fi) is
-  /// replaced by this one, which has its own.
   Future<void> enqueueSync(
     SyncTrigger trigger,
     WorkRequirements requirements, {
-    bool replaceWaiting = false,
+    ExistingSync existing = ExistingSync.join,
   });
 
   /// Replaces the pending daily trigger, or with [afterRun] queues the next
@@ -58,15 +68,17 @@ class WorkmanagerQueue implements WorkQueue {
   Future<void> enqueueSync(
     SyncTrigger trigger,
     WorkRequirements requirements, {
-    bool replaceWaiting = false,
+    ExistingSync existing = ExistingSync.join,
   }) => Workmanager().registerOneOffTask(
     SyncTasks.syncWork,
     SyncTasks.sync,
     inputData: {SyncTasks.triggerKey: trigger.name},
     constraints: _constraints(requirements),
-    existingWorkPolicy: replaceWaiting
-        ? ExistingWorkPolicy.replace
-        : ExistingWorkPolicy.keep,
+    existingWorkPolicy: switch (existing) {
+      ExistingSync.join => ExistingWorkPolicy.keep,
+      ExistingSync.replace => ExistingWorkPolicy.replace,
+      ExistingSync.runAfter => ExistingWorkPolicy.update,
+    },
     backoffPolicy: BackoffPolicy.linear,
     backoffPolicyDelay: _backoff,
   );

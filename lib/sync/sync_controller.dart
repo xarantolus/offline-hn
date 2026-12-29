@@ -33,6 +33,25 @@ Future<void> stopRunning(
   await queue.cancelSync();
 }
 
+/// A refresh takes the place of a full update that was waiting for a charger
+/// or Wi-Fi. Called from the refresh's own job, this queues the full update
+/// again behind it when one is unfinished or due.
+Future<void> queueFullUpdateAfterRefresh(
+  SyncRepository syncs,
+  SettingsStore settings,
+  WorkQueue queue,
+  DateTime now,
+) async {
+  final unfinished = await syncs.unfinishedFullUpdate(now);
+  if (unfinished == null && !isStale(await syncs.lastFullUpdate(), now)) return;
+  final trigger = unfinished?.trigger ?? SyncTrigger.catchUp;
+  await queue.enqueueSync(
+    trigger,
+    requirementsFor(trigger, await settings.load()),
+    existing: ExistingSync.runAfter,
+  );
+}
+
 /// What the screens use. They never fetch: they ask here, and watch the
 /// database through [progress] and [lastSync].
 class SyncController {
@@ -95,7 +114,9 @@ class SyncController {
     await _queue.enqueueSync(
       trigger,
       requirementsFor(trigger, settings),
-      replaceWaiting: trigger.userInitiated && !await _syncs.isExecuting(),
+      existing: trigger.userInitiated && !await _syncs.isExecuting()
+          ? ExistingSync.replace
+          : ExistingSync.join,
     );
     return SyncRequest.queued;
   }
@@ -110,7 +131,7 @@ class SyncController {
       return;
     }
     if (await _power.isOn()) return;
-    if (isStale(await _syncs.lastSuccessfulSync(), now)) {
+    if (isStale(await _syncs.lastFullUpdate(), now)) {
       await requestSync(SyncTrigger.catchUp);
     }
   }

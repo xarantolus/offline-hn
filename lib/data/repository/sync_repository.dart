@@ -56,17 +56,21 @@ class SyncRepository {
   /// cut off by the system picks up where it stopped. An older one is
   /// abandoned and a fresh run starts.
   ///
-  /// A light refresh never resumes: it is asked for to get fresh text, so an
-  /// unfinished run is abandoned, unless a process is still working on it.
+  /// A light refresh never resumes: it is asked for to get fresh text. A full
+  /// update it finds unfinished stays open, to be continued afterwards. A run
+  /// a process is still working on is returned whatever the trigger.
   Future<SyncRunRow> beginOrResume(SyncTrigger trigger, DateTime now) =>
       _db.transaction(() async {
-        final open = await _openRun();
-        if (open != null) {
-          final resumable =
-              !trigger.textOnly && canResumeRun(open.startedAt, now);
-          if (resumable || open.executing) return open;
-          await finish(open.id, SyncOutcome.abandoned, now);
+        final open = await _openRuns();
+        final working = open.where((r) => r.executing).firstOrNull;
+        if (working != null) return working;
+        final unfinished = _resumable(open, now);
+        for (final run in open) {
+          if (run.id != unfinished?.id) {
+            await finish(run.id, SyncOutcome.abandoned, now);
+          }
         }
+        if (unfinished != null && !trigger.textOnly) return unfinished;
         final id = await _db
             .into(_db.syncRuns)
             .insert(
@@ -83,18 +87,27 @@ class SyncRepository {
         )..where((r) => r.id.equals(id))).getSingle();
       });
 
-  /// Ends the run in progress for good: the next one starts afresh.
+  /// Ends every unfinished run for good: the next one starts afresh.
   Future<void> abandonOpen(DateTime now) => _db.transaction(() async {
-    final open = await _openRun();
-    if (open != null) await finish(open.id, SyncOutcome.abandoned, now);
+    for (final run in await _openRuns()) {
+      await finish(run.id, SyncOutcome.abandoned, now);
+    }
   });
 
-  Future<SyncRunRow?> _openRun() =>
+  /// The full update that the next full trigger would continue.
+  Future<SyncRunRow?> unfinishedFullUpdate(DateTime now) async =>
+      _resumable(await _openRuns(), now);
+
+  SyncRunRow? _resumable(List<SyncRunRow> open, DateTime now) => open
+      .where((r) => !r.trigger.textOnly && canResumeRun(r.startedAt, now))
+      .firstOrNull;
+
+  /// Newest first.
+  Future<List<SyncRunRow>> _openRuns() =>
       (_db.select(_db.syncRuns)
             ..where((r) => r.finishedAt.isNull())
-            ..orderBy([(r) => OrderingTerm.desc(r.id)])
-            ..limit(1))
-          .getSingleOrNull();
+            ..orderBy([(r) => OrderingTerm.desc(r.id)]))
+          .get();
 
   Future<void> _trimHistory(int newestId) async {
     final cutoff = newestId - _runsKept;
@@ -113,7 +126,8 @@ class SyncRepository {
 
   /// Whether a process is working on the open run right now, as opposed to a
   /// run that is only waiting to be continued.
-  Future<bool> isExecuting() async => (await _openRun())?.executing ?? false;
+  Future<bool> isExecuting() async =>
+      (await _openRuns()).any((run) => run.executing);
 
   Future<void> setExecuting(int runId, {required bool value}) =>
       (_db.update(_db.syncRuns)..where((r) => r.id.equals(runId))).write(
@@ -250,8 +264,12 @@ class SyncRepository {
     await heartbeat(runId, now);
   });
 
-  Future<DateTime?> lastSuccessfulSync() async {
-    final row = await _lastSuccess().getSingleOrNull();
+  /// Leaves out light refreshes, which save no pages.
+  Future<DateTime?> lastFullUpdate() async {
+    final row =
+        await (_lastSuccess()
+              ..where((r) => r.trigger.equalsValue(SyncTrigger.refresh).not()))
+            .getSingleOrNull();
     return row?.finishedAt;
   }
 

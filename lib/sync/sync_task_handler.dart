@@ -5,6 +5,7 @@ import 'package:offline_hn/data/model/settings.dart';
 import 'package:offline_hn/data/model/sync_enums.dart';
 import 'package:offline_hn/sync/background_environment.dart';
 import 'package:offline_hn/sync/schedule_policy.dart';
+import 'package:offline_hn/sync/sync_controller.dart';
 import 'package:offline_hn/sync/sync_runner.dart';
 import 'package:offline_hn/sync/work_queue.dart';
 import 'package:workmanager/workmanager.dart';
@@ -69,6 +70,14 @@ abstract final class SyncTaskHandler {
     _running = environment.runner;
     final result = await environment.runner.run(trigger);
     debugPrintSynchronously('sync $trigger: ${result.name}');
+    if (trigger.textOnly && !result.wantsRetry) {
+      await queueFullUpdateAfterRefresh(
+        environment.syncs,
+        environment.settings,
+        environment.queue,
+        DateTime.now(),
+      );
+    }
     return !result.wantsRetry;
   }
 

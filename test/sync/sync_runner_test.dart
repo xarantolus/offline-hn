@@ -101,7 +101,7 @@ void main() {
       );
     }
     expect(saver.saved.toSet(), {1, 2, 3, 4});
-    expect(await syncs.lastSuccessfulSync(), isNotNull);
+    expect(await syncs.lastFullUpdate(), isNotNull);
     expect(notifier.events, ['started', 'ended']);
     expect(lists.ensured, 1);
   });
@@ -202,7 +202,7 @@ void main() {
       expect((await runs()).single.outcome, SyncOutcome.succeeded);
     });
 
-    test('it does not resume an unfinished full run', () async {
+    test('it leaves an unfinished full run to save its pages later', () async {
       final open = await syncs.beginOrResume(SyncTrigger.manual, now);
       await syncs.setPhase(open.id, SyncPhase.pages, now);
 
@@ -210,8 +210,12 @@ void main() {
 
       final all = await runs();
       expect(all, hasLength(2));
-      expect(all.first.outcome, SyncOutcome.abandoned);
+      expect(all.first.outcome, isNull);
       expect(saver.saved, isEmpty);
+
+      expect(await runner.run(SyncTrigger.catchUp), SyncResult.completed);
+      expect(await runs(), hasLength(2));
+      expect(saver.saved.toSet(), {1, 2, 3, 4});
     });
   });
 
@@ -552,7 +556,7 @@ void main() {
     final run = (await runs()).single;
     expect(run.outcome, SyncOutcome.failed);
     expect(run.error, 'no feed could be read');
-    expect(await syncs.lastSuccessfulSync(), isNull);
+    expect(await syncs.lastFullUpdate(), isNull);
     expect(notifier.events.last, 'ended');
   });
 

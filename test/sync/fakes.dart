@@ -280,7 +280,7 @@ class FakeQueue implements WorkQueue {
   final syncs = <(SyncTrigger, WorkRequirements)>[];
   final daily = <(Duration, WorkRequirements)>[];
   final periodic = <(Duration, WorkRequirements)>[];
-  final replaced = <bool>[];
+  final existing = <ExistingSync>[];
   var periodicCancelled = 0;
   var syncCancelled = 0;
 
@@ -294,10 +294,10 @@ class FakeQueue implements WorkQueue {
   Future<void> enqueueSync(
     SyncTrigger trigger,
     WorkRequirements requirements, {
-    bool replaceWaiting = false,
+    ExistingSync existing = ExistingSync.join,
   }) async {
     syncs.add((trigger, requirements));
-    replaced.add(replaceWaiting);
+    this.existing.add(existing);
   }
 
   @override

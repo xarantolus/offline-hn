@@ -28,6 +28,7 @@ class BackgroundEnvironment {
   BackgroundEnvironment._({
     required this.db,
     required this.settings,
+    required this.syncs,
     required this.runner,
     required this.scheduler,
     required this.queue,
@@ -35,6 +36,7 @@ class BackgroundEnvironment {
 
   final AppDatabase db;
   final SettingsStore settings;
+  final SyncRepository syncs;
   final SyncRunner runner;
   final Scheduler scheduler;
   final WorkQueue queue;
@@ -61,6 +63,7 @@ class BackgroundEnvironment {
     return BackgroundEnvironment._(
       db: db,
       settings: settings,
+      syncs: syncs,
       queue: queue,
       scheduler: Scheduler(queue),
       runner: SyncRunner(
